@@ -1,0 +1,1334 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+#authBox{position:fixed;inset:0;z-index:50;background:#131722;display:grid;place-items:center;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,sans-serif;color:#d1d4dc}
+#authBox form{background:#1e222d;border:1px solid #2a2e39;border-radius:8px;padding:22px;width:min(360px,100%);display:grid;gap:12px}
+#authBox h1{margin:0;font-size:18px}
+#authBox p{margin:0;font-size:13px;color:#787b86}
+#authBox input{font:16px inherit;padding:10px 12px;border-radius:6px;border:1px solid #363a45;background:#131722;color:#d1d4dc}
+#authBox button{font:600 15px inherit;padding:11px;border:0;border-radius:6px;background:#2962ff;color:#fff;cursor:pointer}
+#authBox .lnk{background:none;color:#787b86;font-weight:400;padding:4px}
+#authErr{color:#f23645;font-size:13px;min-height:1em}
+#migBtn,#migMsg{display:none!important}
+#signOut{position:fixed;right:12px;bottom:12px;z-index:6;background:#1e222d;border:1px solid #2a2e39;color:#787b86;border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer}
+</style>
+<div id="authBox" hidden>
+  <form id="authForm">
+    <h1>Журнал сигналов</h1>
+    <p id="authHint">Войди, чтобы открыть журнал.</p>
+    <input id="authEmail" type="email" autocomplete="username" placeholder="Почта" required>
+    <input id="authPass" type="password" autocomplete="current-password" placeholder="Пароль" required minlength="8">
+    <button type="submit" id="authGo">Войти</button>
+    <button type="button" class="lnk" id="authMode">Первый вход? Создать доступ</button>
+    <div id="authErr"></div>
+  </form>
+</div>
+<button id="signOut" hidden>Выйти</button>
+<script>
+(function(){
+  const SB_URL="https://fpsgpcshagqhunhdlote.supabase.co";
+  const SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZwc2dwY3NoYWdxaHVuaGRsb3RlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3ODg1MDYsImV4cCI6MjExMzM2NDUwNn0.QLs_qrieEMrVViiOmrnqZ8OmVpzO8t_WMAGJsY8N9D0";
+  const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+  let ready,readyRes;ready=new Promise(r=>readyRes=r);
+  const box=document.getElementById("authBox"),err=document.getElementById("authErr");
+  let signup=false;
+  document.getElementById("authMode").onclick=()=>{signup=!signup;document.getElementById("authGo").textContent=signup?"Создать доступ":"Войти";document.getElementById("authMode").textContent=signup?"Уже есть доступ? Войти":"Первый вход? Создать доступ";err.textContent=""};
+  document.getElementById("authForm").addEventListener("submit",async e=>{
+    e.preventDefault();err.textContent="";
+    const email=document.getElementById("authEmail").value.trim(),password=document.getElementById("authPass").value;
+    const r=signup?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+    if(r.error){err.textContent=r.error.message==="Invalid login credentials"?"Неверная почта или пароль":r.error.message;return}
+    if(signup&&!r.data.session){err.style.color="#089981";err.textContent="Доступ создан. Подтверди почту по ссылке из письма и войди.";return}
+    start(r.data.session);
+  });
+  document.getElementById("signOut").onclick=async()=>{await sb.auth.signOut();location.reload()};
+  function start(session){box.hidden=true;document.getElementById("signOut").hidden=false;readyRes(session)}
+  sb.auth.getSession().then(({data})=>{if(data.session)start(data.session);else box.hidden=false});
+
+  const rowsToSnap=rows=>({docs:rows.map(r=>({id:r.id,exists:true,data:()=>r.data,metadata:{fromCache:false}})),size:rows.length,empty:!rows.length,metadata:{fromCache:false,hasPendingWrites:false},docChanges:()=>[]});
+  async function fetchColl(c){const out=[];for(let from=0;;from+=1000){const {data,error}=await sb.from("journal").select("id,data").eq("coll",c).range(from,from+999);if(error)throw {code:"unavailable",message:error.message};out.push(...data);if(data.length<1000)break}return out}
+  const listeners={};
+  let chan=null;
+  function ensureChan(){if(chan)return;chan=sb.channel("journal").on("postgres_changes",{event:"*",schema:"public",table:"journal"},p=>{const c=(p.new&&p.new.coll)||(p.old&&p.old.coll);(listeners[c]||[]).forEach(f=>f())}).subscribe()}
+  function collRef(c){
+    const ref={path:c,
+      get:async()=>rowsToSnap(await fetchColl(c)),
+      onSnapshot:(next,error)=>{let alive=true;const run=async()=>{try{const rows=await fetchColl(c);if(alive)next(rowsToSnap(rows))}catch(e){if(alive&&error)error(e)}};(listeners[c]=listeners[c]||[]).push(run);ensureChan();run();return()=>{alive=false;listeners[c]=(listeners[c]||[]).filter(f=>f!==run)}},
+      doc:id=>docRef(c,id||("d"+Date.now().toString(36)+Math.random().toString(36).slice(2,6))),
+      add:async data=>{const d=docRef(c,"d"+Date.now().toString(36)+Math.random().toString(36).slice(2,6));await d.set(data);return d},
+      where(){return ref},orderBy(){return ref},limit(){return ref}};
+    return ref;
+  }
+  function docRef(c,id){
+    return {id,path:c+"/"+id,
+      get:async()=>{const {data,error}=await sb.from("journal").select("data").eq("coll",c).eq("id",id).maybeSingle();if(error)throw {code:"unavailable",message:error.message};return {id,exists:!!data,data:()=>data?data.data:undefined,metadata:{fromCache:false}}},
+      set:async data=>{const {error}=await sb.from("journal").upsert({coll:c,id,data});if(error)throw {code:"invalid_argument",message:error.message};(listeners[c]||[]).forEach(f=>f())},
+      update:async patch=>{const {data:cur}=await sb.from("journal").select("data").eq("coll",c).eq("id",id).maybeSingle();if(!cur)throw {code:"invalid_argument",message:"нет записи"};const {error}=await sb.from("journal").update({data:{...cur.data,...patch}}).eq("coll",c).eq("id",id);if(error)throw {code:"invalid_argument",message:error.message};(listeners[c]||[]).forEach(f=>f())},
+      delete:async()=>{const {error}=await sb.from("journal").delete().eq("coll",c).eq("id",id);if(error)throw {code:"invalid_argument",message:error.message};(listeners[c]||[]).forEach(f=>f())},
+      onSnapshot:(next,error)=>{let alive=true;const run=async()=>{try{const {data}=await sb.from("journal").select("data").eq("coll",c).eq("id",id).maybeSingle();if(alive)next({id,exists:!!data,data:()=>data?data.data:undefined,metadata:{fromCache:false}})}catch(e){if(alive&&error)error(e)}};(listeners[c]=listeners[c]||[]).push(run);ensureChan();run();return()=>{alive=false}}};
+  }
+  const db={collection:p=>collRef(p),doc:p=>{const i=p.indexOf("/");return docRef(p.slice(0,i),p.slice(i+1))}};
+  const mcp={callTool:async(server,tool,input)=>{
+    if(server==="Supabase"&&tool==="execute_sql"){
+      const m=String(input.query||"").match(/candles_json\('(\w+)',(\d+),now\(\)-interval '(\d+) days'\)/);
+      if(!m)throw {code:"tool_error",message:"на сайте доступны только свечи"};
+      const from=new Date(Date.now()-(+m[3])*864e5).toISOString();
+      const {data,error}=await sb.rpc("candles_json",{p_inst:m[1],p_min:+m[2],p_from:from});
+      if(error)throw {code:"upstream_error",retryable:true,message:error.message};
+      return {payload:JSON.stringify([{j:data}]),cache:{storedAt:Date.now()}};
+    }
+    throw {code:"server_not_connected",message:"на сайте это недоступно"};
+  }};
+  window.claude={use:async name=>{await ready;if(name==="db")return db;if(name==="mcp")return mcp;if(name==="user"){const {data}=await sb.rpc("is_owner");return {canEdit:async()=>!!data,isOwner:()=>!!data,can:()=>!!data,id:async()=>null}}return null}};
+})();
+</script>
+
+
+<title>Журнал сигналов</title>
+<meta name="claude:search" content="Тёмный торговый журнал в стиле TradingView: сигналы по GER40, Brent и золоту с процентами buy/sell, свечной график со сделками (вход, стоп, цели, итог), статистика стратегии с кривой результата и разрезами, правила стратегии и рыночные новости.">
+
+<style>
+/* Layout: тёмный терминал в духе TradingView — верхняя панель с вкладками, лента «месяц → день → сигналы», отдельный экран «Стратегия» */
+:root{
+  --bg:#131722; --panel:#1e222d; --raise:#2a2e39; --line:#2a2e39; --line2:#363a45;
+  --ink:#d1d4dc; --ink2:#b2b5be; --muted:#787b86;
+  --accent:#2962ff; --accent-soft:rgba(41,98,255,.16);
+  --buy:#089981; --buy-soft:rgba(8,153,129,.16); --sell:#f23645; --sell-soft:rgba(242,54,69,.16);
+  --warn:#ff9800; --warn-soft:rgba(255,152,0,.14);
+  --f-ui:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,"Segoe UI",sans-serif;
+  --f-num:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{background:var(--bg)}
+body{color:var(--ink);font-family:var(--f-ui);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--panel)}
+button,select,input,textarea{font:inherit;color:inherit}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.pos{color:var(--buy)} .neg{color:var(--sell)}
+
+/* верхняя панель */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.top-in{max-width:1100px;margin:0 auto;padding-block:0;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;align-items:center;gap:18px;min-height:48px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;letter-spacing:.01em;white-space:nowrap}
+.brand i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.views{display:flex;gap:2px;align-self:stretch}
+.views button{background:none;border:0;border-bottom:2px solid transparent;padding:0 12px;color:var(--muted);font-weight:600;cursor:pointer;min-height:46px}
+.views button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.views button:hover{color:var(--ink)}
+.status{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+.status b{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+.status.live b{background:var(--buy)}
+
+.wrap{max-width:1100px;margin:0 auto;padding-block:14px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:12px}
+
+/* инструменты + переключатель */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sym{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px 5px 6px;cursor:pointer;font-weight:600;color:var(--ink2)}
+.sym[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
+.ico{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font:700 8px/1 var(--f-ui);color:#fff;flex:none}
+.ico.all{background:#434651}.ico.GER40{background:#1e53e5}.ico.BRENT{background:#4a4f5a}.ico.GOLD{background:#b8860b}
+.toggle{margin-left:auto;display:inline-flex;align-items:center;gap:8px;color:var(--muted);cursor:pointer;user-select:none;font-size:12px}
+.toggle input{appearance:none;width:30px;height:16px;border-radius:8px;background:var(--line2);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.toggle input::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--ink);transition:transform .15s}
+.toggle input:checked{background:var(--accent)}
+.toggle input:checked::after{transform:translateX(14px)}
+
+/* строка сводки */
+.strip{display:flex;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.stat{padding:9px 16px;display:grid;gap:1px;border-right:1px solid var(--line);min-width:0}
+.stat:last-child{border-right:0}
+.stat span{font-size:11px;color:var(--muted)}
+.stat b{font-family:var(--f-num);font-size:16px;font-weight:600}
+
+/* лента */
+.month{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.mhead h2{margin:0;font-size:14px;font-weight:700;text-transform:capitalize}
+.mhead .ms{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
+.mhead .ms b{color:var(--ink);font-weight:600;font-family:var(--f-num)}
+details.day{border-bottom:1px solid var(--line)}
+details.day:last-child{border-bottom:0}
+details.day > summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:18px 150px minmax(0,1fr) auto;grid-template-areas:"car name bias res";align-items:center;gap:10px;padding:9px 14px}
+details.day > summary .car{grid-area:car}details.day > summary .dname{grid-area:name}details.day > summary .biases{grid-area:bias}details.day > summary .dres{grid-area:res}
+details.day > summary::-webkit-details-marker{display:none}
+details.day > summary:hover{background:var(--raise)}
+details.day > summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.car{width:0;height:0;border-left:5px solid var(--muted);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .15s;justify-self:center}
+details[open] > summary .car{transform:rotate(90deg)}
+.dname{font-weight:600;white-space:nowrap}
+.dname small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.biases{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.bias{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 7px;border-radius:4px;background:var(--raise);color:var(--ink2);white-space:nowrap}
+.bias.up{background:var(--buy-soft);color:var(--buy)} .bias.dn{background:var(--sell-soft);color:var(--sell)}
+.bias em{font-style:normal;font-family:var(--f-num);font-weight:600}
+.bias .ok{color:var(--ink2);font-size:10px}
+.dres{text-align:right;font-size:12px;color:var(--muted);white-space:nowrap}
+.dres b{font-family:var(--f-num);font-weight:600}
+.today{color:var(--accent);font-weight:600}
+
+/* сигналы */
+.sigs{background:var(--bg);border-top:1px solid var(--line)}
+.sig{display:grid;grid-template-columns:44px 74px 56px 104px minmax(0,1fr) 108px 56px;align-items:center;gap:10px;padding:7px 14px 7px 42px;border-bottom:1px solid var(--line);cursor:pointer}
+.sig:last-child{border-bottom:0}
+.sig:hover{background:var(--panel)}
+.sig.dim{opacity:.5}
+.t{font-family:var(--f-num);color:var(--muted);font-size:12px}
+.s-sym{display:flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+.s-sym small{font-weight:400;color:var(--muted);font-size:10px}
+.side{font-size:11px;font-weight:700;text-align:center;padding:3px 0;border-radius:3px;letter-spacing:.03em}
+.side.buy{background:var(--buy);color:#fff}.side.sell{background:var(--sell);color:#fff}
+.side.alt.buy{background:transparent;color:var(--buy);box-shadow:inset 0 0 0 1px var(--buy)}
+.side.alt.sell{background:transparent;color:var(--sell);box-shadow:inset 0 0 0 1px var(--sell)}
+.pb{display:grid;gap:3px}
+.pb .track{display:flex;height:4px;border-radius:2px;overflow:hidden;background:var(--raise)}
+.pb .track i{display:block;height:100%}
+.pb .track .b{background:var(--buy)}.pb .track .s{background:var(--sell)}
+.pb small{display:flex;justify-content:space-between;font-family:var(--f-num);font-size:10px;color:var(--muted)}
+.lv{font-family:var(--f-num);font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv .k{color:var(--muted);font-family:var(--f-ui);font-size:11px;margin:0 3px 0 8px}
+.lv .k:first-child{margin-left:0}
+.st{font-size:11px;font-weight:600;padding:2px 7px;border-radius:3px;white-space:nowrap;justify-self:start;background:var(--raise);color:var(--muted)}
+.st.win{background:var(--buy-soft);color:var(--buy)}.st.loss{background:var(--sell-soft);color:var(--sell)}.st.live{background:var(--warn-soft);color:var(--warn)}
+.r{font-family:var(--f-num);font-weight:600;text-align:right}
+.more{grid-column:2 / -1;font-size:12px;color:var(--ink2);display:grid;gap:4px;padding:2px 0 4px;cursor:auto}
+.more p{margin:0}
+.more .lbl{color:var(--muted);font-size:11px}
+.hidden-note{padding:8px 14px 8px 42px;font-size:12px;color:var(--muted)}
+.empty{padding:36px 16px;text-align:center;color:var(--muted)}
+
+/* стратегия */
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.card > header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.card h2{margin:0;font-size:14px;font-weight:700}
+.card h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:12px 14px 4px}
+.rule{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:start;padding:8px 14px;border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.rule .n{font-family:var(--f-num);color:var(--muted);font-size:11px;padding-top:2px}
+.rule p{margin:0;color:var(--ink)}
+.rule .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tag{font-size:10px;padding:1px 6px;border-radius:3px;background:var(--raise);color:var(--muted);white-space:nowrap}
+.tag.inst{color:var(--ink2)}
+.tag.me{background:var(--accent-soft);color:#8fa8ff}
+.acts{display:flex;gap:2px}
+.ib{background:none;border:0;color:var(--muted);cursor:pointer;padding:3px 6px;border-radius:3px;font-size:12px}
+.ib:hover{background:var(--raise);color:var(--ink)}
+.ib.del:hover{color:var(--sell)}
+.confirm{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--sell);white-space:nowrap}
+.btn{background:var(--accent);border:0;color:#fff;border-radius:4px;padding:6px 12px;font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--raise);color:var(--ink)}
+.btn.red{background:var(--sell)}
+.btn:disabled{opacity:.5;cursor:default}
+.form{display:grid;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.form .row{display:flex;flex-wrap:wrap;gap:8px}
+textarea,select,input[type=text]{background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:7px 9px;width:100%;min-width:0}
+.form select{width:auto;flex:1 1 140px}
+textarea{resize:vertical;min-height:58px}
+textarea:focus,select:focus,input:focus{outline:none;border-color:var(--accent)}
+.btn:focus-visible,.ib:focus-visible,.sym:focus-visible,.views button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+details.res{border-top:1px solid var(--line)}
+details.res > summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none;display:flex;align-items:center;gap:8px}
+details.res > summary::-webkit-details-marker{display:none}
+details.res > summary:hover{background:var(--raise)}
+.facts{margin:0;padding:0 14px 12px 30px;display:grid;gap:6px;color:var(--ink2)}
+.heat{display:grid;gap:4px;padding:4px 14px 12px}
+.hrow{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;align-items:center;font-size:11px}
+.cells{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:1px}
+.cell{height:16px;border-radius:1px;background:var(--accent)}
+.cell.off{background:var(--raise)}
+.hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:1px;font-family:var(--f-num);font-size:9px;color:var(--muted);text-align:center}
+.side-list{display:grid}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:7px 14px;border-bottom:1px solid var(--line);font-size:12px}
+.kv:last-child{border-bottom:0}
+.kv > span{color:var(--muted)}
+.kv b{font-family:var(--f-num);font-weight:600;text-align:right}
+.foot{font-size:11px;color:var(--muted);margin:4px 0 0}
+
+/* рынок */
+.cols.mk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.card > header .ctl{display:flex;align-items:center;gap:8px}
+.an > header{flex-wrap:wrap}
+.anctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.px{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.px input{width:110px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:6px 8px;font-family:var(--f-num)}
+.px input:focus{outline:none;border-color:var(--accent)}
+.anb{padding:12px 14px;display:grid;gap:12px}
+.anb .verdict{font-size:14px;font-weight:600}
+.big-bar{display:grid;gap:4px}
+.big-bar .track{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--raise)}
+.big-bar .track i{display:block;height:100%}
+.big-bar .track .b{background:var(--buy)}.big-bar .track .s{background:var(--sell)}
+.big-bar small{display:flex;justify-content:space-between;font-family:var(--f-num);font-size:12px}
+.anb ul{margin:0;padding-left:18px;display:grid;gap:4px;color:var(--ink2)}
+.anb .lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.trade{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.trade .lv{white-space:normal}
+.trade p{margin:2px 0 0;font-size:12px;color:var(--muted);grid-column:1 / -1}
+.thinking{display:flex;align-items:center;gap:10px;color:var(--muted);padding:16px 14px}
+.dot3{display:inline-flex;gap:4px}.dot3 i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+.dot3 i:nth-child(2){animation-delay:.2s}.dot3 i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+.nitem{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.nitem:last-child{border-bottom:0}
+.nt{font-family:var(--f-num);font-size:11px;color:var(--muted);line-height:1.3}
+.nitem a{color:var(--ink);text-decoration:none;font-weight:600}
+.nitem a:hover{color:#8fa8ff;text-decoration:underline}
+.nitem .snip{margin:3px 0 0;font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nmeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
+.imp{font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px}
+.imp.up{background:var(--buy-soft);color:var(--buy)}.imp.down{background:var(--sell-soft);color:var(--sell)}.imp.neutral{background:var(--raise);color:var(--muted)}
+.tag.hot{background:var(--sell-soft);color:var(--sell)}
+.cday{padding:8px 14px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line)}
+.cday:first-child{border-top:0}
+.cday.today{color:var(--accent)}
+.crow{display:grid;grid-template-columns:42px 30px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 14px;font-size:12px}
+.crow.past{opacity:.55}
+.crow .ct{font-family:var(--f-num);color:var(--ink2)}
+.cc{font-size:10px;font-weight:700;color:var(--muted);text-align:center;background:var(--raise);border-radius:3px;padding:1px 0}
+.cev{display:flex;align-items:center;gap:6px;min-width:0}
+.cev span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hi{width:6px;height:6px;border-radius:50%;flex:none;background:var(--warn)}
+.hi.HIGH{background:var(--sell)}
+.cv{font-family:var(--f-num);font-size:11px;color:var(--muted);white-space:nowrap;text-align:right}
+.cv b{color:var(--ink);font-weight:600}
+.msg{padding:14px;font-size:12px;color:var(--muted);display:grid;gap:8px;justify-items:start}
+
+@media (max-width:860px){
+  .cols.mk{grid-template-columns:1fr}
+  .crow{grid-template-columns:40px 28px minmax(0,1fr);row-gap:2px}
+  .crow .cv{grid-column:3;text-align:left}
+  .cev span{white-space:normal}
+  .trade{grid-template-columns:auto minmax(0,1fr)}
+  .trade .btn{grid-column:1 / -1;justify-self:start}
+  .cols{grid-template-columns:1fr}
+  details.day > summary{grid-template-columns:14px minmax(0,1fr) auto;grid-template-areas:"car name res" ". bias bias";gap:6px 8px}
+  .sig{grid-template-columns:40px 1fr auto auto;grid-template-areas:"t sym side r" "lv lv lv st" "pb pb pb pb";padding:8px 14px 8px 20px;row-gap:5px}
+  .sig .t{grid-area:t}.sig .s-sym{grid-area:sym}.sig .side{grid-area:side;padding:3px 8px}.sig .r{grid-area:r}
+  .sig .lv{grid-area:lv;white-space:normal;min-width:0;overflow-wrap:anywhere}.sig .st{grid-area:st;justify-self:end}.sig .pb{grid-area:pb}
+  .more{grid-column:1 / -1}
+  .hidden-note{padding-left:20px}
+  .stat{flex:1 1 33%;border-bottom:1px solid var(--line)}
+  .toggle{margin-left:0}
+}
+
+/* График и статистика */
+.tf{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.tf button{background:none;border:0;padding:6px 10px;color:var(--muted);font-weight:600;cursor:pointer;min-height:32px}
+.tf button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink)}
+.chartbox{position:relative;height:min(62vh,560px);min-height:340px}
+#chart{position:absolute;inset:0}
+#chOv{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:hidden}
+#chOv text{font:600 10px var(--f-ui);paint-order:stroke;stroke:#1e222d;stroke-width:3px}
+.chartmsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted);font-size:13px;z-index:2;pointer-events:none}
+.chartmsg div{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 18px;max-width:420px;pointer-events:auto}
+.chartmsg a{color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:3px;margin-right:5px}
+.tlist{max-height:min(62vh,600px);overflow:auto}
+.trow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 8px;padding:8px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
+.trow:hover{background:var(--raise)}
+.trow[aria-current="true"]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+.trow .side{font-size:10px}
+.trow .d{font-size:11px;color:var(--muted)}
+.trow .lv2{grid-column:1 / -1;font-family:var(--f-num);font-size:11px;color:var(--ink2)}
+.trow .o{font-family:var(--f-num);font-weight:600;font-size:12px;text-align:right}
+.trow .o small{display:block;font-weight:400;color:var(--muted);font-size:10px}
+.trow.now{background:rgba(255,152,0,.07)}
+.tsec{padding:8px 14px 4px;font-size:11px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line)}
+.pick{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line)}
+.pick button{background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:3px 10px;color:var(--muted);cursor:pointer;font-size:11px}
+.pick button[aria-pressed="true"]{border-color:var(--accent);color:var(--ink)}
+.tdet{padding:10px 14px;border-top:1px solid var(--line);font-size:12px;display:grid;gap:4px}
+.tdet b{font-family:var(--f-num)}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.kpi{background:var(--panel);padding:12px 14px;display:grid;gap:2px}
+.kpi span{font-size:11px;color:var(--muted)}
+.kpi b{font-family:var(--f-num);font-size:22px;font-weight:600;line-height:1.15}
+.kpi small{font-size:11px;color:var(--muted)}
+.eq{height:220px;display:block;width:100%}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.brs{padding:6px 14px 12px;display:grid;gap:7px}
+.br{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 7.5em;gap:10px;align-items:center;font-size:12px}
+.br .nm{color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br .tr{position:relative;height:14px;background:var(--bg);border-radius:2px}
+.br .tr i{position:absolute;top:0;bottom:0;border-radius:2px}
+.br .tr em{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--line2)}
+.br .vl{font-family:var(--f-num);text-align:right;white-space:nowrap}
+.br .vl small{color:var(--muted)}
+.holes{padding:4px 14px 12px;display:grid;gap:8px}
+.hole{border-left:3px solid var(--sell);background:var(--sell-soft);padding:8px 10px;border-radius:0 4px 4px 0;font-size:12px}
+.hole.good{border-left-color:var(--buy);background:var(--buy-soft)}
+.hole b{font-family:var(--f-num)}
+.note2{font-size:11px;color:var(--muted);padding:0 14px 12px}
+@media (max-width:860px){
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .chartbox{height:56vh}
+  .tlist{max-height:none}
+  .views button{padding:0 7px;font-size:12px}
+}
+.fcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.mg .hole b{font-family:inherit}
+.fc{background:var(--panel);padding:12px 14px;display:grid;gap:6px;font-size:12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fc p{margin:0;color:var(--ink2)}
+.fch{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fch .pr{margin-left:auto;font-family:var(--f-num);font-size:18px;font-weight:600}
+.fsetup{font-weight:600}
+.fbasis{color:var(--muted);font-size:11px}
+.fres{font-weight:600;font-size:12px}
+.sch{width:100%;border-collapse:collapse;font-size:12px}
+.sch th,.sch td{padding:7px 14px;border-bottom:1px solid var(--line);text-align:left}
+.sch th{color:var(--muted);font-weight:600;font-size:11px}
+.vd{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--raise);color:var(--muted);white-space:nowrap}
+.vd.ok{background:var(--buy-soft);color:var(--buy)}.vd.bad{background:var(--sell-soft);color:var(--sell)}
+.mg{padding:10px 14px 14px;display:grid;gap:8px}
+.hole.info{border-left-color:var(--accent);background:var(--accent-soft)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="top">
+  <div class="top-in">
+    <div class="brand"><i></i>Журнал сигналов</div>
+    <nav class="views" role="tablist" aria-label="Разделы">
+      <button role="tab" id="tab-signals" aria-selected="true" data-view="signals">Сигналы</button>
+      <button role="tab" id="tab-market" aria-selected="false" data-view="market">Рынок</button>
+      <button role="tab" id="tab-chart" aria-selected="false" data-view="chart">График</button>
+      <button role="tab" id="tab-stats" aria-selected="false" data-view="stats">Статистика</button>
+      <button role="tab" id="tab-forecast" aria-selected="false" data-view="forecast">Прогноз</button>
+      <button role="tab" id="tab-strategy" aria-selected="false" data-view="strategy">Стратегия</button>
+    </nav>
+    <div class="status" id="status"><b></b>загрузка…</div>
+  </div>
+</div>
+
+<main class="wrap" id="view-signals">
+  <div class="bar" role="group" aria-label="Инструмент">
+    <button class="sym" data-i="ALL" aria-pressed="true"><span class="ico all">ALL</span>Все</button>
+    <button class="sym" data-i="GER40" aria-pressed="false"><span class="ico GER40">DE</span>GER40</button>
+    <button class="sym" data-i="BRENT" aria-pressed="false"><span class="ico BRENT">BR</span>Brent</button>
+    <button class="sym" data-i="GOLD" aria-pressed="false"><span class="ico GOLD">AU</span>Золото</button>
+    <label class="toggle"><input type="checkbox" id="showAll">Показывать отменённые</label>
+  </div>
+  <div class="strip" id="strip"></div>
+  <div id="feed"><div class="month"><div class="empty">Загружаю сигналы…</div></div></div>
+  <p class="foot">Сценарии, а не финансовая рекомендация. Цены — CFD IC Markets; Brent на IC примерно на $2–3 выше фьючерса ICE. «Не проверено» — исход оценён без внутридневных данных IC и в статистику не идёт.</p>
+</main>
+
+<main class="wrap" id="view-market" hidden>
+  <div class="bar" role="group" aria-label="Инструмент рынка">
+    <button class="sym mk-sym" data-m="GER40" aria-pressed="true"><span class="ico GER40">DE</span>GER40</button>
+    <button class="sym mk-sym" data-m="BRENT" aria-pressed="false"><span class="ico BRENT">BR</span>Brent</button>
+    <button class="sym mk-sym" data-m="INDICES" aria-pressed="false"><span class="ico all">IX</span>Индексы</button>
+    <button class="sym mk-sym" data-m="GOLD" aria-pressed="false"><span class="ico GOLD">AU</span>Золото</button>
+  </div>
+  <section class="card an" aria-labelledby="anTitle">
+    <header>
+      <h2 id="anTitle">Анализ GER40</h2>
+      <div class="anctl">
+        <label class="px" for="anPrice">Цена IC</label><input id="anPrice" type="text" inputmode="decimal" placeholder="для уровней" class="num" style="width:110px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:6px 8px">
+        <button class="btn" id="anRun">Анализ</button>
+        <button class="btn ghost" id="anStop" hidden>Стоп</button>
+      </div>
+    </header>
+    <div id="anBody"><div class="msg">Нажми «Анализ»: разберу новости, календарь, последние сигналы и наши правила, дам перевес в процентах. Укажи цену IC — тогда будет и сделка с уровнями.</div></div>
+  </section>
+  <div class="cols mk">
+    <section class="card" aria-labelledby="news-h">
+      <header><h2 id="news-h">Новости</h2><div class="ctl"><span class="muted" id="newsUpd" style="font-size:11px"></span><button class="ib" id="newsRefresh" aria-label="Обновить новости">↻</button></div></header>
+      <div id="news"><div class="msg">Открой вкладку, чтобы загрузить новости.</div></div>
+    </section>
+    <section class="card" aria-labelledby="cal-h">
+      <header><h2 id="cal-h">Календарь</h2><label class="toggle"><input type="checkbox" id="calMed">средние</label></header>
+      <div id="cal"><div class="msg">Загружаю календарь…</div></div>
+    </section>
+  </div>
+  <p class="foot">Новости и календарь — Bigdata.com, календарь по данным FXStreet. Время — Ташкент. Анализ тратит твой лимит Claude и не является финансовой рекомендацией.</p>
+</main>
+
+<main class="wrap" id="view-strategy" hidden>
+  <div class="cols">
+    <section class="card" aria-labelledby="rules-h">
+      <header><h2 id="rules-h">Правила стратегии</h2><span class="muted" id="rules-count"></span></header>
+      <div class="form" id="ruleForm" hidden>
+        <textarea id="ruleText" placeholder="Новое правило: что делаем и когда"></textarea>
+        <div class="row">
+          <select id="ruleCat" aria-label="Раздел"></select>
+          <select id="ruleInst" aria-label="Инструмент">
+            <option value="ALL">Все инструменты</option><option value="GER40">GER40</option><option value="BRENT">Brent</option><option value="GOLD">Золото</option>
+          </select>
+          <button class="btn" id="ruleAdd">Добавить</button>
+        </div>
+      </div>
+      <div id="rules"><div class="empty">Загружаю правила…</div></div>
+    </section>
+    <aside class="card side-list" aria-labelledby="perf-h">
+      <header><h2 id="perf-h">Что показывает журнал</h2></header>
+      <div id="perf"></div>
+      <div class="kv"><span>Перенос журнала на сайт</span><button class="btn" id="migBtn">Перенести</button></div><div id="migMsg" class="note2" style="padding-top:8px"></div>
+      <details class="res">
+        <summary><span class="car"></span>Когда рынок двигается (Ташкент, зима)</summary>
+        <div class="heat" id="heat"></div>
+      </details>
+      <details class="res">
+        <summary><span class="car"></span>Факты из истории</summary>
+        <ul class="facts">
+          <li>GER40: дневной диапазон на IC вырос с 177 п. (2023) до 388 п. (2026), первые 30 минут ≈95 п.</li>
+          <li>GER40: гэп до 25 п. закрывается в 91% дней, больше 150 п. — в 27%. Вход против гэпа ≈0 после спреда.</li>
+          <li>GER40: прокол вчерашнего хая/лоя и пробой первого получаса без доп. причины — около нуля (929 дней).</li>
+          <li>GER40: после −20% от годового хая через 3 мес. рост в 74%; после нового рекорда — +0.6%.</li>
+          <li>2026: DAX и Brent в противофазе (корреляция −0.57), золото с DAX в одну сторону (+0.34).</li>
+          <li>Brent: выход RSI D1 вверх из зоны ниже 30 — рост через 5 дней в 79%.</li>
+          <li>Золото: при RSI D1 ниже 30 — рост через 5 дней в 65%; основное движение 18:00–21:00.</li>
+        </ul>
+      </details>
+      <details class="res">
+        <summary><span class="car"></span>Расписание прогонов</summary>
+        <div class="kv"><span>12:35</span><b>перед Франкфуртом</b></div>
+        <div class="kv"><span>18:05</span><b>перед данными США</b></div>
+        <div class="kv"><span>22:40</span><b>разбор дня</b></div>
+        <div class="kv"><span>Вс 20:10</span><b>итоги недели</b></div>
+      </details>
+    </aside>
+  </div>
+</main>
+
+
+<main class="wrap" id="view-chart" hidden>
+  <div class="bar" role="group" aria-label="Инструмент графика">
+    <button class="sym ch-sym" data-c="GER40" aria-pressed="true"><span class="ico GER40">DE</span>GER40</button>
+    <button class="sym ch-sym" data-c="BRENT" aria-pressed="false"><span class="ico BRENT">BR</span>Brent</button>
+    <button class="sym ch-sym" data-c="GOLD" aria-pressed="false"><span class="ico GOLD">AU</span>Золото</button>
+    <span class="tf" role="group" aria-label="Таймфрейм">
+      <button data-tf="5min" aria-pressed="false">5м</button><button data-tf="15min" aria-pressed="true">15м</button><button data-tf="1h" aria-pressed="false">1ч</button>
+    </span>
+    <button class="ib" id="chRefresh" aria-label="Обновить свечи" style="margin-left:auto">↻ обновить</button>
+  </div>
+  <div class="cols">
+    <section class="card" aria-labelledby="ch-h">
+      <header><h2 id="ch-h">GER40 · 15м</h2><span class="muted" style="font-size:11px"><span id="chUpd"></span> · время Ташкент (UTC+5)</span></header>
+      <div class="chartbox"><div id="chart"></div><svg id="chOv" aria-hidden="true"></svg><div class="chartmsg" id="chMsg"><div>Загружаю свечи…</div></div></div>
+      <div class="legend">
+        <span><i style="background:rgba(8,153,129,.6);height:8px"></i>зона цели</span><span><i style="background:rgba(242,54,69,.6);height:8px"></i>зона стопа</span><span>■ — когда выдан сигнал, ▲▼ — вход исполнен, ● — выход с итогом</span><span>пунктир — не исполнилась</span>
+      </div>
+      <div class="tdet" id="chDet" hidden></div>
+    </section>
+    <aside class="card" aria-labelledby="tl-h">
+      <header><h2 id="tl-h">Сделки на графике</h2><span class="muted" id="tlCount" style="font-size:11px"></span></header>
+      <div class="pick" role="group" aria-label="Какие сделки">
+        <button data-p="exec" aria-pressed="true">Исполненные</button><button data-p="all" aria-pressed="false">Все сигналы</button>
+      </div>
+      <div class="tlist" id="tlist"></div>
+    </aside>
+  </div>
+  <p class="foot">Свечи — CFD Dukascopy (бесплатно, обновляются каждые 5 минут через нашу базу), время — Ташкент. GER40 и золото совпадают с IC в пределах нескольких пунктов/центов, Brent сдвинут к ценам IC. Итоги сделок пересчитаны по 5-минутным свечам: если стоп и цель в одной свече — считаем стоп. Сценарии, а не финансовая рекомендация.</p>
+</main>
+
+
+<main class="wrap" id="view-forecast" hidden>
+  <section class="card" aria-labelledby="fc-h">
+    <header><h2 id="fc-h">Будущие сделки</h2><span class="muted" id="fcSub" style="font-size:11px"></span></header>
+    <div id="fcCards" class="fcgrid"><div class="empty">Загружаю прогнозы…</div></div>
+  </section>
+  <section class="card" aria-labelledby="sc-h">
+    <header><h2 id="sc-h">Наши схемы и их статистика</h2><span class="muted" style="font-size:11px">по сделкам, проверенным по свечам</span></header>
+    <div class="scroll"><table class="sch" id="schTbl"></table></div>
+    <p class="note2">Схема = инструмент + направление + тип входа + время. Прогноз опирается на схемы минимум из 4 сделок; меньше — «мало данных».</p>
+  </section>
+  <section class="card" aria-labelledby="mg-h">
+    <header><h2 id="mg-h">Сопровождение: когда фиксировать и когда в б/у</h2></header>
+    <div id="mgBody" class="mg"><div class="empty">Разбор появится после пересчёта сделок.</div></div>
+  </section>
+  <section class="card" aria-labelledby="pt-h">
+    <header><h2 id="pt-h">Закономерности рынка (история Dukascopy и IC)</h2></header>
+    <div id="ptBody" class="mg"></div>
+  </section>
+  <p class="foot">Прогноз — это вероятность по нашей истории, а не обещание. После каждой сессии прогноз сверяется с фактом. Сценарии, а не финансовая рекомендация.</p>
+</main>
+
+<main class="wrap" id="view-stats" hidden>
+  <div class="bar" role="group" aria-label="Инструмент статистики">
+    <button class="sym st-sym" data-s="ALL" aria-pressed="true"><span class="ico all">ALL</span>Все</button>
+    <button class="sym st-sym" data-s="GER40" aria-pressed="false"><span class="ico GER40">DE</span>GER40</button>
+    <button class="sym st-sym" data-s="BRENT" aria-pressed="false"><span class="ico BRENT">BR</span>Brent</button>
+    <button class="sym st-sym" data-s="GOLD" aria-pressed="false"><span class="ico GOLD">AU</span>Золото</button>
+    <label class="toggle"><input type="checkbox" id="stOnly" checked>Только проверенные по свечам</label>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <section class="card" aria-labelledby="eq-h">
+    <header><h2 id="eq-h">Кривая результата</h2><span class="muted" id="eqSub" style="font-size:11px"></span></header>
+    <svg class="eq" id="eq" role="img" aria-label="Накопленный результат в R"></svg>
+  </section>
+  <section class="card" aria-labelledby="ho-h">
+    <header><h2 id="ho-h">Дыры и сильные стороны</h2></header>
+    <div class="holes" id="holes"></div>
+  </section>
+  <div class="grid2" id="breaks"></div>
+  <p class="foot">R — результат в рисках: стоп = −1R. TP1 закрывает половину позиции, остаток в безубыток. Винрейт — доля сделок с результатом больше нуля. «Проверено» — исход пересчитан по свечам Twelve Data, остальное — по оценке прогонов без внутридневных данных.</p>
+</main>
+
+<script>
+(function(){
+  const NAME={GER40:"GER40",BRENT:"Brent",GOLD:"Золото"};
+  const ICO={GER40:"DE",BRENT:"BR",GOLD:"AU"};
+  const ST={pending:["ждёт входа","live"],open:["открыта","live"],tp1:["TP1, ведём","live"],tp1_be:["TP1 + б/у","win"],tp2:["TP2","win"],sl:["стоп","loss"],be:["безубыток",""],closed:["закрыта",""],cancelled:["отмена",""],expired:["истекла",""]};
+  const CLOSED=["tp1_be","tp2","sl","be","closed"];
+  const EXEC=["open","tp1",...CLOSED];
+  const DEAD=["cancelled","expired"];
+  const CATS=["Вход","Стоп и риск","Время","Инструменты","Данные"];
+  const MONTHS=["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
+  const MON_S=["янв","фев","мар","апр","мая","июн","июл","авг","сен","окт","ноя","дек"];
+  const WD=["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+  let trades=[],rules=[],inst="ALL",showAll=false,canEdit=false,db=null,openSig=null,editId=null,delId=null;
+  const openDays=new Set();let touchedDays=false;
+  const $=id=>document.getElementById(id);
+  const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const dig=i=>i==="BRENT"?2:1;
+  const f=(n,i)=>n==null||isNaN(n)?"—":Number(n).toLocaleString("ru-RU",{minimumFractionDigits:dig(i),maximumFractionDigits:dig(i)});
+  const fR=n=>n==null||isNaN(n)?"—":(n>0?"+":n<0?"−":"")+Math.abs(n).toFixed(2)+"R";
+  const cls=n=>n>0?"pos":n<0?"neg":"";
+
+  const rr=(t,tp)=>{const k=Math.abs(t.entry-t.stop);return !k||tp==null?null:Math.abs(tp-t.entry)/k};
+  function rOf(t){
+    if(typeof t.resultR==="number")return t.resultR;
+    const a=rr(t,t.tp1),b=rr(t,t.tp2);
+    switch(t.status){case"sl":return -1;case"be":return 0;case"tp1_be":return a==null?null:.5*a;case"tp2":return a==null||b==null?null:.5*a+.5*b;default:return null}
+  }
+  function stats(list){
+    const c=list.filter(t=>CLOSED.includes(t.status));
+    const w=c.filter(t=>(rOf(t)??0)>0).length,l=c.filter(t=>(rOf(t)??0)<0).length;
+    const sum=c.map(rOf).filter(x=>x!=null).reduce((a,b)=>a+b,0);
+    const seen=new Map();list.forEach(t=>{if(t.dirCorrect===true||t.dirCorrect===false){const k=t.instrument+"|"+(t.runId||t.date);if(!seen.has(k))seen.set(k,t.dirCorrect)}});
+    const dv=[...seen.values()];
+    return{n:list.length,exec:list.filter(t=>EXEC.includes(t.status)).length,closed:c.length,w,l,wr:w+l?w/(w+l):null,sum,dirOk:dv.filter(Boolean).length,dirN:dv.length,live:list.filter(t=>["pending","open","tp1"].includes(t.status)).length};
+  }
+  const pct=(a,b)=>b?Math.round(a/b*100)+"%":"—";
+
+  function renderStrip(list){
+    const s=stats(list);
+    $("strip").innerHTML=[
+      ["Сигналов",s.n],["Исполнено",s.exec],["В работе",s.live],
+      ["Винрейт",s.wr==null?"—":Math.round(s.wr*100)+"%",`${s.w}/${s.w+s.l}`],
+      ["Итог",s.closed?fR(s.sum):"—",null,cls(s.sum)],
+      ["Направление",pct(s.dirOk,s.dirN),s.dirN?`${s.dirOk}/${s.dirN}`:null]
+    ].map(([k,v,sub,c])=>`<div class="stat"><span>${k}${sub?` · ${sub}`:""}</span><b class="${c||""}">${v}</b></div>`).join("");
+  }
+
+  function dayBiases(list){
+    // перевес по инструменту — из последнего прогона дня
+    const out=[];
+    ["GER40","BRENT","GOLD"].forEach(i=>{
+      const l=list.filter(t=>t.instrument===i).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+      if(!l.length)return;
+      const t=l[0],b=t.buyPct??50,s=t.sellPct??50;
+      const runL=l.filter(x=>x.runId===t.runId);
+      const ok=runL.find(x=>x.dirCorrect===true)?"✓":runL.find(x=>x.dirCorrect===false)?"✗":"";
+      out.push(b>s?`<span class="bias up">${NAME[i]} <em>▲${b}</em>${ok?`<span class="ok">${ok}</span>`:""}</span>`:s>b?`<span class="bias dn">${NAME[i]} <em>▼${s}</em>${ok?`<span class="ok">${ok}</span>`:""}</span>`:`<span class="bias">${NAME[i]} <em>50/50</em></span>`);
+    });
+    return out.join("");
+  }
+
+  function sigRow(t){
+    const st=ST[t.status]||[t.status,""];const r=rOf(t);const open=openSig===t._id;
+    const lbl=(t.kind==="main"?"":"alt ")+(t.side==="buy"?"BUY":"SELL");
+    const rev=t.review2||t.review||"";
+    return `<div class="sig${DEAD.includes(t.status)?" dim":""}" data-id="${esc(t._id)}" tabindex="0" role="button" aria-expanded="${open}">
+      <span class="t">${esc(String(t.date).slice(11,16))}</span>
+      <span class="s-sym"><span class="ico ${t.instrument}">${ICO[t.instrument]||""}</span>${esc(NAME[t.instrument]||t.instrument)}</span>
+      <span class="side ${t.side}${t.kind==="main"?"":" alt"}" title="${t.kind==="main"?"основная":"запасная"}">${lbl}</span>
+      <span class="pb"><span class="track"><i class="b" style="width:${t.buyPct||0}%"></i><i class="s" style="width:${t.sellPct||0}%"></i></span><small><span>${t.buyPct??"—"}</span><span>${t.sellPct??"—"}</span></small></span>
+      <span class="lv"><span class="k">вход</span>${f(t.entry,t.instrument)}<span class="k">стоп</span>${f(t.stop,t.instrument)}<span class="k">TP</span>${f(t.tp1,t.instrument)} · ${f(t.tp2,t.instrument)}</span>
+      <span class="st ${st[1]}">${st[0]}${t.unverified?" ?":""}</span>
+      <span class="r ${cls(r)}">${r==null?"":fR(r)}</span>
+      ${open?`<div class="more">${t.orderType?`<p><span class="lbl">Условие · </span>${esc(t.orderType)}</p>`:""}${t.note?`<p><span class="lbl">Почему · </span>${esc(t.note)}</p>`:""}${rev?`<p><span class="lbl">Итог · </span>${esc(rev)}</p>`:""}${t.unverified?`<p class="lbl">Исход не проверен по котировкам IC — в статистику не входит.</p>`:""}</div>`:""}
+    </div>`;
+  }
+
+  function renderFeed(){
+    const base=trades.filter(t=>inst==="ALL"||t.instrument===inst);
+    renderStrip(base);
+    if(!base.length){$("feed").innerHTML=`<div class="month"><div class="empty">${trades.length?"По этому инструменту сигналов пока нет.":"Сигналов пока нет. Их добавляют прогоны в 12:35 и 18:05."}</div></div>`;return}
+    const byMonth=new Map();
+    base.forEach(t=>{const d=String(t.date).slice(0,10),m=d.slice(0,7);if(!byMonth.has(m))byMonth.set(m,new Map());const mm=byMonth.get(m);if(!mm.has(d))mm.set(d,[]);mm.get(d).push(t)});
+    const months=[...byMonth.keys()].sort().reverse();
+    const latest=[...byMonth.get(months[0]).keys()].sort().reverse()[0];
+    if(!touchedDays&&!openDays.size)openDays.add(latest);
+    const todayStr=new Date(Date.now()+5*3600e3).toISOString().slice(0,10);
+    $("feed").innerHTML=months.map(m=>{
+      const mm=byMonth.get(m);const all=[...mm.values()].flat();const s=stats(all);
+      const [y,mo]=m.split("-");
+      const days=[...mm.keys()].sort().reverse().map(d=>{
+        const list=mm.get(d).sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.kind).localeCompare(String(b.kind))||String(a.instrument).localeCompare(String(b.instrument)));
+        const vis=showAll?list:list.filter(t=>!DEAD.includes(t.status));
+        const hid=list.length-vis.length;const ds=stats(list);
+        const dt=new Date(d+"T12:00:00Z");
+        return `<details class="day" data-day="${d}"${openDays.has(d)?" open":""}>
+          <summary><span class="car"></span>
+            <span class="dname">${WD[dt.getUTCDay()]}, ${+d.slice(8)} ${MON_S[+d.slice(5,7)-1]}<small>${d===todayStr?'<span class="today">сегодня · </span>':""}${list.length} сигн.${ds.exec?` · исп. ${ds.exec}`:""}${ds.live?` · в работе ${ds.live}`:""}</small></span>
+            <span class="biases">${dayBiases(list)}</span>
+            <span class="dres">${ds.closed?`<b class="${cls(ds.sum)}">${fR(ds.sum)}</b>`:ds.live?"идёт":"без сделок"}</span>
+          </summary>
+          <div class="sigs">${vis.map(sigRow).join("")}${hid?`<div class="hidden-note">+ ${hid} отменённых или истёкших — включи «Показывать отменённые»</div>`:""}${!vis.length&&!hid?`<div class="hidden-note">Нет сигналов</div>`:""}</div>
+        </details>`}).join("");
+      return `<section class="month"><div class="mhead"><h2>${MONTHS[+mo-1]} ${y}</h2><div class="ms"><span>сигналов <b>${s.n}</b></span><span>исполнено <b>${s.exec}</b></span><span>винрейт <b>${s.wr==null?"—":Math.round(s.wr*100)+"%"}</b></span><span>итог <b class="${cls(s.sum)}">${s.closed?fR(s.sum):"—"}</b></span><span>направление <b>${pct(s.dirOk,s.dirN)}</b></span></div></div>${days}</section>`;
+    }).join("");
+  }
+
+  function renderPerf(){
+    const out=["GER40","BRENT","GOLD"].map(i=>{const s=stats(trades.filter(t=>t.instrument===i));return `<div class="kv"><span>${NAME[i]}: направление · итог</span><b>${pct(s.dirOk,s.dirN)} · <span class="${cls(s.sum)}">${s.closed?fR(s.sum):"—"}</span></b></div>`});
+    const s=stats(trades);
+    const main=stats(trades.filter(t=>t.kind==="main")),alt=stats(trades.filter(t=>t.kind!=="main"));
+    out.push(`<div class="kv"><span>Основные / запасные</span><b><span class="${cls(main.sum)}">${main.closed?fR(main.sum):"—"}</span> / <span class="${cls(alt.sum)}">${alt.closed?fR(alt.sum):"—"}</span></b></div>`);
+    out.push(`<div class="kv"><span>Исполняемость сигналов</span><b>${pct(s.exec,s.n)}</b></div>`);
+    $("perf").innerHTML=out.join("");
+  }
+
+  function renderRules(){
+    $("rules-count").textContent=rules.length?`всего: ${rules.length}`:"";
+    $("ruleForm").hidden=!canEdit;
+    if(!rules.length){$("rules").innerHTML=`<div class="empty">Правил пока нет.${canEdit?" Добавь первое сверху.":""}</div>`;return}
+    let n=0;
+    $("rules").innerHTML=CATS.concat([...new Set(rules.map(r=>r.category))].filter(c=>!CATS.includes(c))).map(c=>{
+      const l=rules.filter(r=>(r.category||"Вход")===c).sort((a,b)=>(a.order??999)-(b.order??999)||String(a.createdAt).localeCompare(String(b.createdAt)));
+      if(!l.length)return"";
+      return `<h3>${esc(c)}</h3>`+l.map(r=>{n++;
+        const isEdit=editId===r._id,isDel=delId===r._id;
+        const body=isEdit?`<textarea id="edit-${esc(r._id)}">${esc(r.text)}</textarea><div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-save="${esc(r._id)}">Сохранить</button><button class="btn ghost" data-cancel="1">Отмена</button></div>`
+          :`<p>${esc(r.text)}</p><div class="meta">${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
+        const acts=!canEdit||isEdit?"":isDel?`<span class="confirm">Удалить?<button class="btn red" data-del-yes="${esc(r._id)}">Да</button><button class="btn ghost" data-cancel="1">Нет</button></span>`:`<span class="acts"><button class="ib" data-edit="${esc(r._id)}" aria-label="Изменить">✎</button><button class="ib del" data-del="${esc(r._id)}" aria-label="Удалить">✕</button></span>`;
+        return `<div class="rule"><span class="n">${n}</span><div>${body}</div>${acts}</div>`}).join("");
+    }).join("");
+  }
+
+  function renderHeat(){
+    const NY=h=>(h+10)%24;
+    const gNY=[.324,.438,.447,.478,.454,.396,.422,.461,.689,.752,.739,.582,.476,.426,.421,.405,.339,null,.422,.352,.495,.548,.413,.329];
+    const bNY=[.522,.69,.846,1.173,1.126,1.107,.997,1.017,1.187,1.324,1.319,1.347,1.07,1.015,1.006,.759,.696,null,.663,.496,.758,.798,.66,.544];
+    const toT=a=>{const o=Array(24).fill(null);a.forEach((v,h)=>o[NY(h)]=v);return o};
+    const dax=Array(24).fill(null);[[4,32.4],[5,31.8],[6,48],[7,37.6],[8,29.8],[9,27.9],[10,29.7],[11,42.4],[12,59.4],[13,99],[14,79.9],[15,65.4],[16,59.7],[17,60.9],[18,70.9],[19,78.8],[20,81.8],[21,65.5],[22,47.1],[23,46.2],[0,42.4],[1,43.7],[2,37.4]].forEach(([h,v])=>dax[h]=v);
+    const order=[...Array(24).keys()].map(i=>(i+8)%24);
+    let h=`<div class="hrow"><span></span><div class="hours">${order.map(x=>`<span>${x%3===0?x:""}</span>`).join("")}</div></div>`;
+    [["GER40",dax],["Brent",toT(bNY)],["Золото",toT(gNY)]].forEach(([n,a])=>{const mx=Math.max(...a.filter(v=>v!=null));h+=`<div class="hrow"><span>${n}</span><div class="cells">${order.map(x=>a[x]==null?`<div class="cell off" title="${x}:00 — нет торгов"></div>`:`<div class="cell" style="opacity:${(.1+.9*a[x]/mx).toFixed(2)}" title="${x}:00"></div>`).join("")}</div></div>`});
+    $("heat").innerHTML=h+`<p class="foot">Ярче — сильнее движение в этот час. Летом всё на час раньше.</p>`;
+  }
+
+  // события
+  document.querySelectorAll(".sym").forEach(b=>b.addEventListener("click",()=>{inst=b.dataset.i;document.querySelectorAll(".sym").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderFeed()}));
+  $("showAll").addEventListener("change",e=>{showAll=e.target.checked;renderFeed()});
+  $("feed").addEventListener("toggle",e=>{const d=e.target.closest("details.day");if(!d)return;touchedDays=true;d.open?openDays.add(d.dataset.day):openDays.delete(d.dataset.day)},true);
+  const toggleSig=el=>{const id=el.dataset.id;openSig=openSig===id?null:id;renderFeed()};
+  $("feed").addEventListener("click",e=>{if(e.target.closest(".more"))return;const s=e.target.closest(".sig");if(s)toggleSig(s)});
+  $("feed").addEventListener("keydown",e=>{const s=e.target.closest(".sig");if(s&&(e.key==="Enter"||e.key===" ")){e.preventDefault();toggleSig(s)}});
+
+  const VIEWS=["signals","market","chart","stats","forecast","strategy"];
+  function show(view){
+    if(!VIEWS.includes(view))view="signals";
+    VIEWS.forEach(v=>{$("view-"+v).hidden=v!==view;$("tab-"+v).setAttribute("aria-selected",String(v===view))});
+    if(view==="market")openMarket();
+    if(view==="chart")openChart();
+    if(view==="stats")renderStats();
+    if(view==="forecast")renderForecast();
+  }
+  const hashView=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:"signals"};
+  document.querySelectorAll(".views button").forEach(b=>b.addEventListener("click",()=>{const v=b.dataset.view;try{history.replaceState(null,"","#"+v)}catch(e){}show(v)}));
+  window.addEventListener("hashchange",()=>show(hashView()));
+
+  $("ruleCat").innerHTML=CATS.map(c=>`<option>${c}</option>`).join("");
+  $("ruleAdd").addEventListener("click",async()=>{
+    const text=$("ruleText").value.trim();if(!text||!db)return;
+    const b=$("ruleAdd");b.disabled=true;
+    try{await db.collection("rules").add({text,category:$("ruleCat").value,instrument:$("ruleInst").value,source:"Самандар",createdAt:new Date(Date.now()+5*3600e3).toISOString().slice(0,16),order:500});$("ruleText").value="";setStatus("Правило добавлено",true)}
+    catch(e){setStatus("Не удалось сохранить правило ("+(e&&e.code||"ошибка")+")")}
+    finally{b.disabled=false}
+  });
+  $("rules").addEventListener("click",async e=>{
+    const t=e.target;
+    if(t.dataset.edit){editId=t.dataset.edit;delId=null;renderRules();const ta=$("edit-"+editId);if(ta)ta.focus();return}
+    if(t.dataset.del){delId=t.dataset.del;editId=null;renderRules();return}
+    if(t.dataset.cancel){editId=null;delId=null;renderRules();return}
+    if(t.dataset.save&&db){const id=t.dataset.save,v=($("edit-"+id)||{}).value?.trim();if(!v)return;t.disabled=true;try{await db.doc("rules/"+id).update({text:v,updatedAt:new Date().toISOString()});editId=null;setStatus("Правило обновлено",true)}catch(err){setStatus("Не удалось сохранить ("+(err&&err.code||"ошибка")+")");t.disabled=false}return}
+    if(t.dataset.delYes&&db){const id=t.dataset.delYes;t.disabled=true;try{await db.doc("rules/"+id).delete();delId=null;setStatus("Правило удалено",true)}catch(err){setStatus("Не удалось удалить ("+(err&&err.code||"ошибка")+")");t.disabled=false}}
+  });
+
+  /* ===== Рынок: новости, календарь, анализ ===== */
+  const BD="Bigdata.com";
+  const MK={
+    GER40:{name:"GER40",q:"Latest news moving the German DAX 40 index today",cal:c=>["DE","EMU","US"].includes(c.country)},
+    BRENT:{name:"Brent",q:"Latest news moving Brent crude oil prices today",cal:c=>/crude|oil|opec|eia|api|gasoline/i.test(c.event)||(c.country==="US"&&c.impact==="HIGH")},
+    INDICES:{name:"Индексы",q:"Latest news moving US and European stock indices today",cal:c=>["US","EMU","DE"].includes(c.country)},
+    GOLD:{name:"Золото",q:"Latest news moving gold prices today",cal:c=>c.country==="US"||/ecb|fed/i.test(c.event)}
+  };
+  let mkInst="GER40",mcp=null,mcpReady=null,sampleFn=null,calRows=null,calErr=null,newsLive={},newsErr={},storedNews=[],anState={},anCtl=null,marketOpened=false;
+  const tash=iso=>{if(!iso)return null;const s=String(iso);const d=new Date(/Z|[+-]\d\d:?\d\d$/.test(s)?s:s.replace(" ","T")+"Z");return isNaN(d)?null:new Date(d.getTime()+5*3600e3)};
+  const hm=d=>d?d.toISOString().slice(11,16):"";
+  const dkey=d=>d?d.toISOString().slice(0,10):"";
+  const nowT=()=>new Date(Date.now()+5*3600e3);
+  const COUNTRY={"Germany":"DE","Euro Area":"EMU","United States":"US","China":"CN","United Kingdom":"GB","Japan":"JP"};
+
+  function errText(e){
+    switch(e&&e.code){
+      case"server_not_connected":return["Bigdata.com не подключён. Добавь его в claude.ai → Настройки → Коннекторы.",false];
+      case"needs_reauth":return["Нужно заново подключить Bigdata.com: claude.ai → Настройки → Коннекторы.",false];
+      case"selection_required":return["Выбери, какой коннектор Bigdata.com использовать, в окне claude.ai.",false];
+      case"not_in_manifest":case"approval_required":case"consent_required":return["Странице нужно разрешение на Bigdata.com.",true];
+      case"blocked_by_policy":return["Bigdata.com закрыт политикой организации.",false];
+      case"server_unavailable":case"upstream_error":return["Bigdata.com сейчас не отвечает.",true];
+      case"not_granted":case"capability_disabled":case"capability_removed":return["Живые данные работают только в приложении Claude.",false];
+      default:return["Не удалось загрузить ("+esc(e&&e.code||"ошибка")+").",true];
+    }
+  }
+  function getMcp(){
+    if(!mcpReady)mcpReady=(async()=>{try{mcp=await window.claude?.use("mcp")}catch(e){mcp=null}return mcp})();
+    return mcpReady;
+  }
+
+  // календарь: структура или markdown-таблица
+  function parseCal(payload){
+    const rows=[];
+    const sc=payload&&typeof payload==="object"?payload:null;
+    const arr=sc&&(Array.isArray(sc)?sc:Object.values(sc).find(v=>Array.isArray(v)&&v.length&&typeof v[0]==="object"));
+    if(arr&&arr.length&&(arr[0].indicator||arr[0].event||arr[0].name)){
+      arr.forEach(r=>rows.push({date:r.date||r.datetime||r.timestamp,country:(r.country||"").toUpperCase(),event:r.indicator||r.event||r.name||"",period:r.period||"",impact:String(r.impact||"").toUpperCase(),actual:r.actual??"",consensus:r.consensus??"",previous:r.previous??""}));
+      return rows;
+    }
+    const text=typeof payload==="string"?payload:(sc&&typeof sc.markdown==="string"?sc.markdown:"");
+    let country="",hdr=null;
+    text.split("\n").forEach(line=>{
+      const l=line.trim();
+      if(l.startsWith("### ")){country=COUNTRY[l.slice(4).trim()]||l.slice(4).trim().slice(0,3).toUpperCase();hdr=null;return}
+      if(!l.startsWith("|"))return;
+      const cells=l.slice(1,-1).split("|").map(c=>c.trim());
+      if(/^-+$/.test(cells[0].replace(/:/g,"")))return;
+      if(/date/i.test(cells[0])){hdr=cells.map(c=>c.toLowerCase());return}
+      if(!hdr)return;
+      const g=k=>{const i=hdr.findIndex(h=>h.includes(k));const v=i<0?"":cells[i];return v==="–"||v==="-"?"":v};
+      rows.push({date:g("date"),country,event:g("indicator")||g("event"),period:g("period"),impact:g("impact").toUpperCase(),actual:g("actual"),consensus:g("consensus"),previous:g("previous")});
+    });
+    return rows;
+  }
+
+  async function loadCal(force){
+    const m=await getMcp();
+    if(!m){calErr={code:"not_granted"};renderCal();return}
+    const t=nowT(),end=new Date(t.getTime()+6*864e5);
+    try{
+      const r=await m.callTool(BD,"bigdata_events_calendar",{filters:{calendar_type:"economic_calendar",countries:["US","DE","EMU","CN"],impacts:["HIGH","MEDIUM"],start_date:dkey(new Date(t.getTime()-864e5)),end_date:dkey(end)}},{cache:{staleTime:30*60e3,gcTime:6*3600e3,refresh:!!force}});
+      calRows=parseCal(r.payload??(r.content||[]).map(c=>c.text||"").join("\n"));calErr=null;
+    }catch(e){calErr=e}
+    renderCal();
+  }
+  function renderCal(){
+    const el=$("cal");
+    if(calErr&&!calRows){const [t,retry]=errText(calErr);el.innerHTML=`<div class="msg">${t}${retry?`<button class="btn ghost" data-retry="cal">Повторить</button>`:""}</div>`;return}
+    if(!calRows){el.innerHTML=`<div class="thinking"><span class="dot3"><i></i><i></i><i></i></span>Загружаю календарь…</div>`;return}
+    const med=$("calMed").checked,f=MK[mkInst].cal,today=dkey(nowT()),now=nowT();
+    const list=calRows.map(c=>({...c,t:tash(c.date)})).filter(c=>c.t&&(med||c.impact==="HIGH")&&f(c)&&dkey(c.t)>=today).sort((a,b)=>a.t-b.t);
+    if(!list.length){el.innerHTML=`<div class="msg">На ближайшие дни ${med?"":"важных "}событий по ${esc(MK[mkInst].name)} нет.${med?"":" Включи «средние»."}</div>`;return}
+    let last="",h="";
+    list.slice(0,60).forEach(c=>{
+      const d=dkey(c.t);
+      if(d!==last){last=d;const dt=new Date(d+"T12:00:00Z");h+=`<div class="cday${d===today?" today":""}">${d===today?"Сегодня, ":""}${WD[dt.getUTCDay()]} ${+d.slice(8)} ${MON_S[+d.slice(5,7)-1]}</div>`}
+      const v=[c.actual?`факт <b>${esc(c.actual)}</b>`:"",c.consensus?`прогноз ${esc(c.consensus)}`:"",c.previous?`было ${esc(c.previous)}`:""].filter(Boolean).join(" · ");
+      h+=`<div class="crow${c.t<now&&!c.actual?" past":""}"><span class="ct">${hm(c.t)}</span><span class="cc">${esc(c.country)}</span><span class="cev"><i class="hi ${esc(c.impact)}" title="${c.impact==="HIGH"?"высокая важность":"средняя важность"}"></i><span title="${esc(c.event)}">${esc(c.event)}${c.period?` <small class="muted">${esc(c.period)}</small>`:""}</span></span><span class="cv">${v}</span></div>`;
+    });
+    el.innerHTML=h;
+  }
+
+  async function loadNews(inst,force){
+    const m=await getMcp();
+    if(!m){newsErr[inst]={code:"not_granted"};if(inst===mkInst)renderNews();return}
+    if(inst===mkInst&&!newsLive[inst])renderNews(true);
+    try{
+      const r=await m.callTool(BD,"bigdata_search",{request:{search_mode:"smart",query:{text:MK[inst].q,max_chunks:14}}},{cache:{staleTime:10*60e3,gcTime:2*3600e3,refresh:!!force}});
+      const p=r.payload&&typeof r.payload==="object"?r.payload:(()=>{try{return JSON.parse(r.payload)}catch(e){return{}}})();
+      newsLive[inst]={at:r.cache?.storedAt||Date.now(),items:(p.results||[]).map(x=>({id:x.id,headline:x.headline,t:tash(x.timestamp),source:x.source?.name||"",url:x.url,snip:(x.chunks&&x.chunks[0]&&x.chunks[0].text||"").replace(/\s+/g," ").slice(0,320)}))};
+      newsErr[inst]=null;
+    }catch(e){newsErr[inst]=e}
+    if(inst===mkInst)renderNews();
+  }
+  function newsFor(inst){
+    const live=(newsLive[inst]?.items||[]).map(n=>({...n,dir:anState[inst]?.dirs?.[n.id]}));
+    const st=storedNews.filter(n=>{const ins=n.instruments||[n.instrument||"ALL"];return ins.includes(inst)||ins.includes("ALL")}).map(n=>({id:"db-"+n._id,headline:n.headline,t:n.date?new Date(String(n.date).slice(0,16)+":00Z"):null,source:n.source||"",url:n.url,snip:n.summary||"",dir:(n.impact&&typeof n.impact==="object"?n.impact[inst]:n.impact)||null,hot:n.level==="high",stored:true}));
+    const seen=new Set();return [...st,...live].filter(n=>{const k=(n.headline||"").toLowerCase().slice(0,60);if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>(b.t||0)-(a.t||0)).slice(0,25);
+  }
+  function renderNews(loading){
+    const el=$("news"),inst=mkInst,list=newsFor(inst),err=newsErr[inst];
+    $("newsUpd").textContent=newsLive[inst]?"обновлено "+hm(new Date(newsLive[inst].at+5*3600e3)):"";
+    let h="";
+    if(err){const [t,retry]=errText(err);h+=`<div class="msg">${t}${retry?`<button class="btn ghost" data-retry="news">${err.code==="not_in_manifest"||err.code==="approval_required"?"Разрешить":"Повторить"}</button>`:""}</div>`}
+    if(loading&&!list.length){el.innerHTML=h+`<div class="thinking"><span class="dot3"><i></i><i></i><i></i></span>Загружаю новости…</div>`;return}
+    if(!list.length){el.innerHTML=h||`<div class="msg">Свежих новостей по ${esc(MK[inst].name)} нет.</div>`;return}
+    const DIR={up:"▲ рост",down:"▼ падение",neutral:"нейтрально"};
+    h+=list.map(n=>`<div class="nitem"><span class="nt">${n.t?hm(n.t):""}<br>${n.t?`${+dkey(n.t).slice(8)} ${MON_S[+dkey(n.t).slice(5,7)-1]}`:""}</span><div>${n.url?`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.headline)}</a>`:`<b>${esc(n.headline)}</b>`}${n.snip?`<p class="snip">${esc(n.snip)}</p>`:""}<div class="nmeta">${n.dir?`<span class="imp ${esc(n.dir)}">${DIR[n.dir]||esc(n.dir)}</span>`:""}${n.hot?`<span class="tag hot">важно</span>`:""}${n.source?`<span class="tag">${esc(n.source)}</span>`:""}${n.stored?`<span class="tag">прогон</span>`:""}</div></div></div>`).join("");
+    el.innerHTML=h;
+  }
+
+  // анализ
+  function anPrompt(inst,price){
+    const news=newsFor(inst).slice(0,14);
+    const now=nowT(),cal=(calRows||[]).map(c=>({...c,t:tash(c.date)})).filter(c=>c.t&&c.t>new Date(now.getTime()-12*3600e3)&&MK[inst].cal(c)).sort((a,b)=>a.t-b.t).slice(0,18);
+    const jInst=inst==="INDICES"?null:inst;
+    const sig=jInst?trades.filter(t=>t.instrument===jInst).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8):[];
+    const rl=rules.filter(r=>!r.instrument||r.instrument==="ALL"||r.instrument===jInst);
+    return [
+      `Ты — торговый аналитик. Инструмент: ${MK[inst].name}${inst==="GER40"?" (DE40, CFD IC Markets)":inst==="BRENT"?" (XBRUSD, CFD IC Markets, обычно на $2–3 выше фьючерса ICE)":inst==="GOLD"?" (XAUUSD, IC Markets)":" (DAX, Euro Stoxx 50, S&P 500, Nasdaq)"}.`,
+      `Сейчас: ${now.toISOString().slice(0,16).replace("T"," ")} по Ташкенту (UTC+5).`,
+      price?`Текущая цена на IC Markets: ${price}.`:`Текущая цена не указана: не давай уровней входа, trade = null.`,
+      `\nПравила нашей стратегии (соблюдай; правила от «Самандар» важнее):\n`+rl.map(r=>`- [${r.category}] ${r.text}`).join("\n"),
+      sig.length?`\nПоследние сигналы журнала:\n`+sig.map(t=>`- ${String(t.date).replace("T"," ")} ${t.side} ${t.kind} buy${t.buyPct}/sell${t.sellPct} вход ${t.entry} стоп ${t.stop} TP ${t.tp1}/${t.tp2} статус ${t.status}${t.dirCorrect===true?" (перевес верен)":t.dirCorrect===false?" (перевес не верен)":""}`).join("\n"):"",
+      `\nНовости (номер, время по Ташкенту, источник):\n`+(news.length?news.map((n,i)=>`[${i+1}] ${n.t?dkey(n.t)+" "+hm(n.t):""} ${n.source}: ${n.headline}. ${(n.snip||"").slice(0,220)}`).join("\n"):"нет данных"),
+      `\nКалендарь (время по Ташкенту, важность, факт/прогноз/прошлое):\n`+(cal.length?cal.map(c=>`- ${dkey(c.t)} ${hm(c.t)} ${c.country} ${c.event} ${c.period} [${c.impact}] факт ${c.actual||"—"} прогноз ${c.consensus||"—"} было ${c.previous||"—"}`).join("\n"):"нет данных"),
+      `\nЗадача: оцени перевес на ближайшую сессию в процентах buy/sell (сумма 100; при противоречивом фоне — около 50/50). Дай 3–5 коротких причин и 1–3 риска по-русски. Отметь влияние каждой новости на инструмент: up, down или neutral. Если цена указана и перевес не меньше 55% — одна сделка по нашим правилам: side, orderType (условие входа словами), entry, stop, tp1, tp2 числами в ценах IC, note — почему. Иначе trade = null.`,
+      `Ответь только JSON без пояснений: {"buyPct":55,"sellPct":45,"verdict":"одна фраза","reasons":["..."],"risks":["..."],"trade":{"side":"buy","orderType":"...","entry":0,"stop":0,"tp1":0,"tp2":0,"note":"..."},"news":[{"n":1,"dir":"up"}]}`
+    ].filter(Boolean).join("\n");
+  }
+  function renderAn(){
+    const inst=mkInst,s=anState[inst];
+    $("anTitle").textContent="Анализ "+MK[inst].name;
+    $("anRun").disabled=!!s?.busy;$("anStop").hidden=!s?.busy;
+    const el=$("anBody");
+    if(sampleFn===false){el.innerHTML=`<div class="msg">Анализ работает только в приложении Claude.</div>`;$("anRun").disabled=true;return}
+    if(!s){el.innerHTML=`<div class="msg">Нажми «Анализ»: разберу новости, календарь, последние сигналы и наши правила, дам перевес в процентах. Укажи цену IC — тогда будет и сделка с уровнями.</div>`;return}
+    if(s.busy){el.innerHTML=`<div class="thinking"><span class="dot3"><i></i><i></i><i></i></span>Анализирую новости, календарь и правила… обычно 20–60 секунд</div>`;return}
+    if(s.err){el.innerHTML=`<div class="msg">${esc(s.err)}</div>`;return}
+    const r=s.res,b=Math.round(+r.buyPct||0),se=Math.round(+r.sellPct||0),t=r.trade,jInst=inst==="INDICES"?null:inst;
+    const rr=t&&t.entry&&t.stop?Math.abs((t.tp1-t.entry)/(t.entry-t.stop)).toFixed(1)+" / "+Math.abs((t.tp2-t.entry)/(t.entry-t.stop)).toFixed(1):"";
+    el.innerHTML=`<div class="anb">
+      <div class="big-bar"><span class="track"><i class="b" style="width:${b}%"></i><i class="s" style="width:${se}%"></i></span><small><span class="pos">buy ${b}%</span><span class="neg">sell ${se}%</span></small></div>
+      ${r.verdict?`<div class="verdict">${esc(r.verdict)}</div>`:""}
+      ${Array.isArray(r.reasons)&&r.reasons.length?`<div><div class="lbl">Почему</div><ul>${r.reasons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+      ${Array.isArray(r.risks)&&r.risks.length?`<div><div class="lbl">Риски</div><ul>${r.risks.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+      ${t&&t.entry?`<div class="trade"><span class="side ${t.side==="sell"?"sell":"buy"}" style="padding:3px 10px">${t.side==="sell"?"SELL":"BUY"}</span><span class="lv"><span class="k">вход</span>${f(+t.entry,jInst||"GER40")}<span class="k">стоп</span>${f(+t.stop,jInst||"GER40")}<span class="k">TP</span>${f(+t.tp1,jInst||"GER40")} · ${f(+t.tp2,jInst||"GER40")}${rr?`<span class="k">R:R</span>${rr}`:""}</span>${jInst&&canEdit?`<button class="btn" id="anSave"${s.saved?" disabled":""}>${s.saved?"В журнале":"В журнал"}</button>`:""}<p>${esc(t.orderType||"")}${t.note?" — "+esc(t.note):""}</p></div>`:`<div class="muted" style="font-size:12px">${$("anPrice").value.trim()?"Сделки нет: перевес слабый или нарушает правила.":"Укажи цену IC, чтобы получить уровни входа."}</div>`}
+      <div class="muted" style="font-size:11px">Анализ ${hm(new Date(s.at+5*3600e3))} · по новостям, календарю, журналу и правилам · не финансовая рекомендация</div>
+    </div>`;
+  }
+  async function runAn(){
+    const inst=mkInst;
+    if(sampleFn===null){try{sampleFn=(await window.claude?.use("sample"))||false}catch(e){sampleFn=false}}
+    if(!sampleFn){renderAn();return}
+    const price=$("anPrice").value.trim().replace(/\s/g,"").replace(",",".");
+    anCtl=new AbortController();
+    anState[inst]={busy:true};renderAn();
+    try{
+      const news=newsFor(inst).slice(0,14);
+      const res=await sampleFn.json(anPrompt(inst,price),{signal:anCtl.signal,cache:false});
+      const dirs={};(Array.isArray(res.news)?res.news:[]).forEach(x=>{const n=news[(+x.n||0)-1];if(n&&["up","down","neutral"].includes(x.dir))dirs[n.id]=x.dir});
+      anState[inst]={res,dirs,at:Date.now(),price};
+    }catch(e){
+      const M={cancelled:"Анализ остановлен.",not_granted:"Анализ не разрешён для этой страницы.",sampling_disabled:"Анализ недоступен для этого аккаунта.",rate_limited:"Слишком много запросов или исчерпан лимит Claude. Попробуй позже.",invalid_json:"Ответ пришёл в неверном формате. Нажми «Анализ» ещё раз.",refused:"Claude отказался отвечать на этот запрос.",prompt_too_large:"Слишком много данных для анализа."};
+      anState[inst]={err:M[e&&e.code]||"Анализ не удался ("+esc(e&&e.code||"ошибка")+"). Попробуй ещё раз."};
+    }
+    if(inst===mkInst){renderAn();renderNews()}
+  }
+  async function saveAn(){
+    const inst=mkInst,s=anState[inst];if(!s||!s.res?.trade||!db||inst==="INDICES")return;
+    const t=s.res.trade,now=nowT(),stamp=now.toISOString().slice(0,16),id=stamp.replace(/[-:T]/g,"").slice(0,12)+"-page-"+inst;
+    const btn=$("anSave");if(btn)btn.disabled=true;
+    try{
+      await db.doc("trades/"+id).set({date:stamp,runId:"page-"+stamp,instrument:inst,side:t.side==="sell"?"sell":"buy",kind:"main",orderType:String(t.orderType||""),buyPct:Math.round(+s.res.buyPct||50),sellPct:Math.round(+s.res.sellPct||50),entry:+t.entry,stop:+t.stop,tp1:+t.tp1,tp2:+t.tp2,status:"pending",note:"Анализ со страницы: "+(s.res.verdict||"")+(t.note?" "+t.note:""),source:"page"});
+      s.saved=true;setStatus("сделка добавлена в журнал",true);renderAn();
+    }catch(e){setStatus("не удалось сохранить сделку ("+(e&&e.code||"ошибка")+")");if(btn)btn.disabled=false}
+  }
+
+  function openMarket(){
+    renderAn();renderNews(!newsLive[mkInst]);renderCal();
+    if(!marketOpened){marketOpened=true;loadCal(false)}
+    if(!newsLive[mkInst]&&!newsErr[mkInst])loadNews(mkInst,false);
+  }
+  document.querySelectorAll(".mk-sym").forEach(b=>b.addEventListener("click",()=>{mkInst=b.dataset.m;document.querySelectorAll(".mk-sym").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));openMarket()}));
+  $("anRun").addEventListener("click",runAn);
+  $("anStop").addEventListener("click",()=>anCtl&&anCtl.abort());
+  $("anBody").addEventListener("click",e=>{if(e.target.id==="anSave")saveAn()});
+  $("newsRefresh").addEventListener("click",()=>{newsErr[mkInst]=null;loadNews(mkInst,true)});
+  $("calMed").addEventListener("change",renderCal);
+  $("view-market").addEventListener("click",e=>{const r=e.target.dataset.retry;if(r==="news"){newsErr[mkInst]=null;loadNews(mkInst,true)}else if(r==="cal"){calErr=null;calRows=null;renderCal();loadCal(true)}});
+
+  function setStatus(txt,live){const s=$("status");s.className="status"+(live?" live":"");s.innerHTML="<b></b>"+esc(txt)}
+
+
+  /* ===== График (Twelve Data) ===== */
+  const FEED={
+    GOLD:{sym:"XAU/USD",tz:"Australia/Sydney",k:1,b:0,name:"Dukascopy XAU/USD"},
+    BRENT:{sym:"XBR/USD",tz:"Australia/Sydney",k:1,b:0,name:"Dukascopy Brent"},
+    GER40:{sym:"EXS1",mic:"XETR",tz:"Europe/Berlin",k:1,b:0,name:"Dukascopy DE40"}
+  };
+  let feedCfg={};
+  const feed=i=>({...FEED[i],...(feedCfg[i]||{})});
+  const TK=5*3600;
+  const TFS={"5min":300,"15min":900,"1h":3600};
+  let chInst="GER40",chTf="15min",chPick="exec",chSel=null,chart=null,cSeries=null,pLines=[],bars=[],chBusy=0,mcpNs;
+  const candleCache={};
+  const dtfC={};
+  function tzOff(tz,ms){const f=dtfC[tz]||(dtfC[tz]=new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}));const p={};f.formatToParts(new Date(ms)).forEach(x=>p[x.type]=x.value);return Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute,+p.second)-ms}
+  function wallUtc(s,tz){const [d,t="00:00"]=s.trim().split(/[ T]/);const [y,m,dd]=d.split("-").map(Number);const [h,mi]=t.split(":").map(Number);const g=Date.UTC(y,m-1,dd,h,mi);let u=g-tzOff(tz,g);u=g-tzOff(tz,u);return u}
+  const sigT=t=>{const s=String(t.date||"");return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)?Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10),+s.slice(11,13),+s.slice(14,16))/1000:null};
+  const isoT=s=>{const v=Date.parse(s);return isNaN(v)?null:v/1000+TK};
+  const hhmm=ts=>{const d=new Date(ts*1000);return String(d.getUTCDate()).padStart(2,"0")+"."+String(d.getUTCMonth()+1).padStart(2,"0")+" "+String(d.getUTCHours()).padStart(2,"0")+":"+String(d.getUTCMinutes()).padStart(2,"0")};
+  const OUT={tp2:"TP2",tp1_be:"TP1 + б/у",tp1_close:"TP1 + закрыта",close:"закрыта по времени",sl:"стоп",nofill:"не исполнена",nodata:"нет свечей"};
+  const chk=t=>t.check&&t.check.outcome?t.check:null;
+  const filledC=t=>{const c=chk(t);return !!c&&!["nofill","nodata","bad"].includes(c.outcome)};
+
+  function payloadText(r){const p=r?.payload;if(typeof p==="string")return p;if(p&&typeof p==="object"){for(const k of["result","text","data"])if(typeof p[k]==="string")return p[k]}const c=(r?.content||[]).find(x=>x&&x.type==="text");return c?c.text:""}
+  function parseCandles(text,F){
+    const out=[];
+    String(text).split(/\r?\n/).forEach(l=>{const p=l.split(";");if(p.length<5||!/^\d{4}-/.test(p[0]))return;const o=+p[1],h=+p[2],lo=+p[3],c=+p[4];if(!(h>lo))return;
+      out.push({time:Math.round(wallUtc(p[0],F.tz)/1000)+TK,open:o*F.k+F.b,high:h*F.k+F.b,low:lo*F.k+F.b,close:c*F.k+F.b})});
+    out.sort((a,b)=>a.time-b.time);
+    return out.filter((x,i)=>!i||x.time!==out[i-1].time);
+  }
+  const SB_PROJECT="fpsgpcshagqhunhdlote";
+  const OFF={GER40:0,GOLD:0,BRENT:2.8};
+  async function loadCandles(force){
+    const key=chInst+"|"+chTf;
+    if(!force&&candleCache[key])return candleCache[key];
+    if(mcpNs===undefined)mcpNs=(await window.claude?.use("mcp"))||null;
+    if(!mcpNs)throw {code:"no_mcp"};
+    const mins={"5min":5,"15min":15,"1h":60}[chTf],days={"5min":21,"15min":70,"1h":240}[chTf];
+    const inst=["GER40","GOLD","BRENT"].includes(chInst)?chInst:"GER40";
+    const r=await mcpNs.callTool("Supabase","execute_sql",{project_id:SB_PROJECT,query:`select public.candles_json('${inst}',${mins},now()-interval '${days} days') as j`},{cache:{staleTime:4*60e3,gcTime:6*3600e3,refresh:!!force}});
+    const text=payloadText(r);
+    const m=String(text).match(/(\[[\s\S]*\])\s*<\/untrusted-data/);
+    let arr;
+    try{const rows=JSON.parse(m?m[1]:text);arr=rows[0].j;if(typeof arr==="string")arr=JSON.parse(arr)}catch(e){throw {code:"empty",message:String(text).slice(0,200)}}
+    const k=+((feedCfg[inst]&&feedCfg[inst].b)??OFF[inst])||0;
+    const c=(arr||[]).map(a=>({time:+a[0]+TK,open:+a[1]+k,high:+a[2]+k,low:+a[3]+k,close:+a[4]+k}));
+    if(!c.length)throw {code:"empty"};
+    candleCache[key]={c,at:r?.cache?.storedAt||Date.now()};
+    return candleCache[key];
+  }
+  function loadLib(){return window.LightweightCharts?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js";s.onload=res;s.onerror=()=>rej({code:"lib"});document.head.appendChild(s)})}
+  function chMsg(html){const m=$("chMsg");if(!html){m.hidden=true;return}m.hidden=false;m.innerHTML="<div>"+html+"</div>"}
+  function ensureChart(){
+    if(chart)return;
+    const L=window.LightweightCharts;
+    chart=L.createChart($("chart"),{autoSize:true,layout:{background:{type:"solid",color:"#1e222d"},textColor:"#b2b5be",fontSize:11,fontFamily:getComputedStyle(document.body).fontFamily},
+      grid:{vertLines:{color:"#252935"},horzLines:{color:"#252935"}},rightPriceScale:{borderColor:"#2a2e39"},
+      timeScale:{borderColor:"#2a2e39",timeVisible:true,secondsVisible:false,rightOffset:6},crosshair:{mode:0},
+      localization:{locale:"ru-RU",timeFormatter:t=>{const d=new Date(t*1000);return WD[d.getUTCDay()]+" "+String(d.getUTCDate()).padStart(2,"0")+"."+String(d.getUTCMonth()+1).padStart(2,"0")+" "+String(d.getUTCHours()).padStart(2,"0")+":"+String(d.getUTCMinutes()).padStart(2,"0")+" Ташкент"}}});
+    cSeries=chart.addCandlestickSeries({upColor:"#089981",downColor:"#f23645",borderVisible:false,wickUpColor:"#089981",wickDownColor:"#f23645"});
+    chart.timeScale().subscribeVisibleLogicalRangeChange(drawPos);
+    cSeries.applyOptions({autoscaleInfoProvider:orig=>{const r=orig();const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);if(!r||!t)return r;const ps=[t.stop,t.tp2??t.tp1,t.entry].map(Number).filter(v=>!isNaN(v));return {priceRange:{minValue:Math.min(r.priceRange.minValue,...ps),maxValue:Math.max(r.priceRange.maxValue,...ps)},margins:r.margins}}});
+    new ResizeObserver(drawPos).observe($("chart"));
+    $("chart").addEventListener("pointermove",e=>{if(e.buttons)drawPos()});
+    $("chart").addEventListener("wheel",()=>setTimeout(drawPos,30),{passive:true});
+  }
+  const chTrades=()=>trades.filter(t=>t.instrument===chInst&&t.entry!=null&&t.stop!=null);
+  const isNow=t=>["pending","open","tp1"].includes(t.status);
+  const isExec=t=>filledC(t)&&t.status!=="cancelled"||(!chk(t)&&EXEC.includes(t.status));
+  function snap(ts){if(!bars.length||ts==null)return null;let lo=0,hi=bars.length-1;if(ts<bars[0].time)return null;if(ts>=bars[hi].time)return ts-bars[hi].time<=TFS[chTf]*2?bars[hi].time:null;
+    while(lo<hi){const m=(lo+hi+1)>>1;if(bars[m].time<=ts)lo=m;else hi=m-1}return bars[lo].time}
+  function drawOverlays(){
+    if(!cSeries)return;
+    const list=chTrades().filter(t=>chPick==="all"||isExec(t)||isNow(t)||t._id===chSel);
+    const mk=[];
+    list.forEach(t=>{
+      const c=chk(t),buy=t.side==="buy",sel=t._id===chSel;
+      const sg=snap(sigT(t));
+      if(sg!=null&&(c&&filledC(t)||chPick==="all"||sel||isNow(t)))mk.push({time:sg,position:buy?"belowBar":"aboveBar",shape:"square",color:isNow(t)?"#ff9800":sel?"#d1d4dc":"#5d606b",text:isNow(t)?"ждёт входа":sel?"сигнал "+String(t.date).slice(11,16):""});
+      if(c&&filledC(t)){
+        const a=snap(isoT(c.fillT)),b=snap(isoT(c.exitT));
+        if(a!=null)mk.push({time:a,position:buy?"belowBar":"aboveBar",shape:buy?"arrowUp":"arrowDown",color:sel?"#ffffff":"#2962ff",text:sel?(buy?"BUY":"SELL"):""});
+        if(b!=null)mk.push({time:b,position:buy?"aboveBar":"belowBar",shape:"circle",color:c.R>0?"#089981":c.R<0?"#f23645":"#787b86",text:sel?(OUT[c.outcome]||c.outcome)+" "+fR(c.R):fR(c.R)});
+      }
+    });
+    mk.sort((x,y)=>x.time-y.time);
+    cSeries.setMarkers(mk);
+    drawPos();
+    pLines.forEach(l=>cSeries.removePriceLine(l));pLines=[];
+    const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);
+    if(t){
+      const add=(p,color,title,style)=>{if(p!=null&&!isNaN(p))pLines.push(cSeries.createPriceLine({price:+p,color,lineWidth:1,lineStyle:style,lineVisible:false,axisLabelVisible:true,title}))};
+      add(t.entry,"#2962ff","вход",0);add(t.stop,"#f23645","стоп",2);add(t.tp1,"#089981","TP1",2);add(t.tp2,"#089981","TP2",2);
+    }
+  }
+  function lidx(ts){
+    if(!bars.length||ts==null)return null;const tf=TFS[chTf],n=bars.length;
+    if(ts<=bars[0].time)return (ts-bars[0].time)/tf;
+    if(ts>=bars[n-1].time)return n-1+(ts-bars[n-1].time)/tf;
+    let lo=0,hi=n-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bars[m].time<=ts)lo=m;else hi=m-1}
+    return lo+Math.min(1,(ts-bars[lo].time)/((bars[lo+1]?bars[lo+1].time:bars[lo].time+tf)-bars[lo].time||tf));
+  }
+  let posRaf=0;
+  function drawPos(){cancelAnimationFrame(posRaf);posRaf=requestAnimationFrame(paintPos)}
+  function paintPos(){
+    const svg=$("chOv");if(!svg)return;
+    if(!chart||!cSeries||!bars.length){svg.innerHTML="";return}
+    const ts=chart.timeScale(),W=ts.width(),H=svg.clientHeight-(ts.height?ts.height():28);
+    const list=chTrades().filter(t=>chPick==="all"||isExec(t)||isNow(t)||t._id===chSel);
+    const vr=ts.getVisibleLogicalRange();if(!vr){svg.innerHTML="";return}
+    const X=v=>{const l=lidx(v);if(l==null)return null;return (l-vr.from)/((vr.to-vr.from)||1)*W};
+    const Y=p=>p==null||isNaN(p)?null:cSeries.priceToCoordinate(+p);
+    let out=`<defs><clipPath id="pclip"><rect x="0" y="0" width="${W}" height="${Math.max(0,H)}"/></clipPath></defs><g clip-path="url(#pclip)">`;
+    list.forEach(t=>{
+      const c=chk(t),filled=filledC(t),sel=t._id===chSel,buy=t.side==="buy";
+      const s0=sigT(t);if(s0==null)return;
+      const st=filled?isoT(c.fillT):s0;
+      const en=filled?isoT(c.exitT):isNow(t)?bars[bars.length-1].time+TFS[chTf]*8:s0+8*3600;
+      let x1=X(filled?st:s0),x2=X(en);if(x1==null||x2==null)return;
+      if(x2<0||x1>W)return;
+      if(x2-x1<6)x2=x1+6;
+      const ye=Y(t.entry),ys=Y(t.stop),y1=Y(t.tp1),y2=Y(t.tp2??t.tp1);if(ye==null||ys==null||y2==null)return;
+      const dash=!filled&&!isNow(t)?' stroke-dasharray="4 3"':"";
+      const op=sel?1:filled||isNow(t)?.75:.45;
+      const xf=filled?X(st):x1;
+      const risk=Math.abs(t.entry-t.stop),rr2=risk?Math.abs((t.tp2??t.tp1)-t.entry)/risk:0;
+      const pt=n=>Math.abs(n).toLocaleString("ru-RU",{maximumFractionDigits:dig(t.instrument)});
+      out+=`<g opacity="${op}">`+
+        `<rect x="${x1}" y="${Math.min(ye,y2)}" width="${x2-x1}" height="${Math.abs(y2-ye)}" fill="rgba(8,153,129,${sel?.28:.18})" stroke="#089981" stroke-width="${sel?1.2:.6}"${dash}/>`+
+        `<rect x="${x1}" y="${Math.min(ye,ys)}" width="${x2-x1}" height="${Math.abs(ys-ye)}" fill="rgba(242,54,69,${sel?.28:.18})" stroke="#f23645" stroke-width="${sel?1.2:.6}"${dash}/>`+
+        `<line x1="${x1}" x2="${x2}" y1="${ye}" y2="${ye}" stroke="#d1d4dc" stroke-width="${sel?1.5:1}"/>`+
+        (y1!=null&&t.tp2!=null?`<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y1}" stroke="#089981" stroke-dasharray="3 3"/>`:"")+
+        (filled&&xf!=null?`<line x1="${xf}" x2="${xf}" y1="${Math.min(y2,ys)}" y2="${Math.max(y2,ys)}" stroke="#2962ff" stroke-dasharray="2 3"/>`:"");
+      if(sel||x2-x1>150){
+        const up=buy;// for long target above
+        const yT=up?Math.min(ye,y2)-4:Math.max(ye,y2)+12,yS=up?Math.max(ye,ys)+12:Math.min(ye,ys)-4;
+        const res=filled?` · ${OUT[c.outcome]||c.outcome} ${fR(c.R)}`:isNow(t)?" · ждёт входа":c?" · не исполнилась":"";
+        out+=`<text x="${x1+4}" y="${yT}" fill="#26a69a">Цель ${rr2.toFixed(1)}R · ${esc(pt((t.tp2??t.tp1)-t.entry))} п</text>`+
+          `<text x="${x1+4}" y="${yS}" fill="#ef5350">Стоп 1R · ${esc(pt(t.stop-t.entry))} п</text>`+
+          `<text x="${x1+4}" y="${ye-4}" fill="#d1d4dc">${buy?"LONG":"SHORT"}${t.kind==="main"?"":" alt"} ${esc(f(t.entry,t.instrument))}${esc(res)}</text>`;
+      }
+      out+=`</g>`;
+    });
+    svg.innerHTML=out+"</g>";
+  }
+  function focusTrade(t){
+    if(!chart||!bars.length||!t)return;
+    const c=chk(t);const s=sigT(t)??(c&&isoT(c.fillT));if(s==null)return;
+    const e=c&&c.exitT?isoT(c.exitT):s+10*3600;
+    const span=Math.max(e-s,3*3600);
+    let from=s-span*0.6,to=e+span*0.4;
+    if(to<bars[0].time||from>bars[bars.length-1].time){chMsg("Эта сделка вне загруженной истории — переключи на 1ч.");return}
+    chMsg("");
+    try{chart.timeScale().setVisibleRange({from:Math.max(from,bars[0].time),to:Math.min(to,bars[bars.length-1].time+TFS[chTf]*6)})}catch(err){}
+  }
+  function renderDet(){
+    const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);const d=$("chDet");
+    if(!t){d.hidden=true;return}
+    const c=chk(t);d.hidden=false;
+    const res=c?(filledC(t)?`<div>Вход <b>${esc(hhmm(isoT(c.fillT)))}</b> → выход <b>${esc(hhmm(isoT(c.exitT)))}</b> · <b class="${cls(c.R)}">${esc(OUT[c.outcome]||c.outcome)} ${fR(c.R)}</b>${c.mfe!=null?` · максимум в плюс ${esc(c.mfe)}R, в минус ${esc(c.mae)}R`:""}</div>`:`<div>По свечам вход не исполнился в окне ${esc((c.win||[]).join(" – "))}.</div>`)+(t.status==="cancelled"?`<div class="muted">Сигнал был отменён — итог выше «если бы не отменили».</div>`:"")+(c.cond?`<div class="muted">Доп. условие (новости, CHoCH) в пересчёте не проверялось — только уровни и время.</div>`:""):`<div class="muted">Исход ещё не пересчитан по свечам${chInst!=="GOLD"?" — нужен тариф Twelve Data с этим инструментом":""}.</div>`;
+    d.innerHTML=`<div><span class="side ${t.side}${t.kind==="main"?"":" alt"}" style="padding:2px 8px">${t.side==="buy"?"BUY":"SELL"}</span> <b>${esc(String(t.date).slice(0,16).replace("T"," "))}</b> · вход <b>${f(t.entry,chInst)}</b> · стоп <b>${f(t.stop,chInst)}</b> · TP <b>${f(t.tp1,chInst)} / ${f(t.tp2,chInst)}</b></div>${res}${t.orderType?`<div class="muted">Условие: ${esc(t.orderType)}</div>`:""}`;
+  }
+  function renderTList(){
+    const all=chTrades().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    const now=all.filter(isNow),rest=all.filter(t=>!isNow(t)&&(chPick==="all"||isExec(t)));
+    $("tlCount").textContent=`${rest.length+now.length} из ${all.length}`;
+    const row=t=>{const c=chk(t);const r=c&&filledC(t)?c.R:rOf(t);const o=c?(OUT[c.outcome]||c.outcome):(ST[t.status]||[t.status])[0];
+      return `<div class="trow${isNow(t)?" now":""}" data-t="${esc(t._id)}" role="button" tabindex="0" aria-current="${t._id===chSel}">
+        <span class="side ${t.side}${t.kind==="main"?"":" alt"}">${t.side==="buy"?"BUY":"SELL"}</span>
+        <span class="d">${esc(String(t.date).slice(8,10)+"."+String(t.date).slice(5,7)+" "+String(t.date).slice(11,16))}${t.status==="cancelled"?" · отменён":""}</span>
+        <span class="o ${cls(r)}">${r!=null&&(c?filledC(t):true)?fR(r):"—"}<small>${esc(o)}${!c&&!isNow(t)?" ?":""}</small></span>
+        <span class="lv2">${f(t.entry,t.instrument)} · стоп ${f(t.stop,t.instrument)} · ${f(t.tp1,t.instrument)}/${f(t.tp2,t.instrument)}</span></div>`};
+    $("tlist").innerHTML=(now.length?`<div class="tsec">Сейчас в работе</div>`+now.map(row).join(""):"")+(rest.length?`<div class="tsec">${chPick==="all"?"Все сигналы":"Исполненные"}</div>`+rest.map(row).join(""):`<div class="empty">Нет сделок</div>`);
+  }
+  async function openChart(force){
+    const F=feed(chInst);
+    $("ch-h").textContent=NAME[chInst]+" · "+({"5min":"5м","15min":"15м","1h":"1ч"})[chTf];
+    document.querySelectorAll(".ch-sym").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.c===chInst)));
+    document.querySelectorAll(".tf button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.tf===chTf)));
+    renderTList();renderDet();
+    const my=++chBusy;
+    chMsg("Загружаю свечи "+esc(F.name)+"…");$("chUpd").textContent=F.name;
+    try{
+      await loadLib();ensureChart();
+      const d=await loadCandles(force);if(my!==chBusy)return;
+      bars=d.c;cSeries.setData(bars);
+      cSeries.applyOptions({priceFormat:{type:"price",precision:dig(chInst),minMove:chInst==="BRENT"?0.01:0.1}});
+      $("chUpd").textContent=F.name+" · "+new Date(d.at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Tashkent"});
+      chMsg("");drawOverlays();
+      const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);
+      if(t)focusTrade(t);else{const to=bars[bars.length-1].time;chart.timeScale().setVisibleRange({from:to-({"5min":1,"15min":3,"1h":10})[chTf]*86400,to:to+TFS[chTf]*6})}
+    }catch(e){
+      if(my!==chBusy)return;
+      bars=[];if(cSeries)cSeries.setData([]);drawPos();
+      const c=e&&e.code;
+      chMsg(c==="plan"?`${esc(F.name)} в Twelve Data доступен с тарифа <b>Grow</b> (от $29 в месяц). Золото работает на бесплатном. <a href="https://twelvedata.com/pricing">Тарифы</a>`:
+        c==="no_mcp"?"Подключение к базе свечей недоступно в этом окне. Открой страницу в приложении Claude.":
+        c==="lib"?"Не загрузилась библиотека графика. Проверь интернет и нажми ↻.":
+        c==="empty"?"База свечей не ответила. Нажми ↻ через минуту.":
+        (typeof errText==="function"?esc(errText(e)):"Не удалось загрузить свечи")+` <button class="btn ghost" id="chRetry">Ещё раз</button>`);
+    }
+  }
+  document.querySelectorAll(".ch-sym").forEach(b=>b.addEventListener("click",()=>{chInst=b.dataset.c;chSel=null;openChart()}));
+  document.querySelectorAll(".tf button").forEach(b=>b.addEventListener("click",()=>{chTf=b.dataset.tf;openChart()}));
+  document.querySelectorAll(".pick button").forEach(b=>b.addEventListener("click",()=>{chPick=b.dataset.p;document.querySelectorAll(".pick button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderTList();drawOverlays()}));
+  $("chRefresh").addEventListener("click",()=>openChart(true));
+  $("view-chart").addEventListener("click",e=>{if(e.target.id==="chRetry")openChart(true)});
+  const pickRow=el=>{const id=el.dataset.t;chSel=chSel===id?null:id;renderTList();renderDet();drawOverlays();const t=trades.find(x=>x._id===chSel);if(t)focusTrade(t);if(t&&window.innerWidth<860)$("chart").scrollIntoView({behavior:"smooth",block:"center"})};
+  $("tlist").addEventListener("click",e=>{const r=e.target.closest(".trow");if(r)pickRow(r)});
+  $("tlist").addEventListener("keydown",e=>{const r=e.target.closest(".trow");if(r&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pickRow(r)}});
+
+  /* ===== Статистика ===== */
+  let stInst="ALL";
+  const otype=t=>{const c=chk(t);if(c&&c.kind)return c.kind;const s=String(t.orderType||"").toLowerCase();return /stop|пробо/.test(s)?"stop":/limit|лимит/.test(s)?"limit":"touch"};
+  const OTN={stop:"стоп-ордер",limit:"лимитка",touch:"касание уровня"};
+  function res(t,only){
+    const c=chk(t);
+    if(c&&t.status!=="cancelled"){if(!filledC(t))return {filled:false,checked:true};return {filled:true,R:c.R,out:c.outcome,ts:isoT(c.fillT),checked:true}}
+    if(only)return null;
+    if(CLOSED.includes(t.status)){const r=rOf(t);if(r==null)return null;return {filled:true,R:r,out:t.status,ts:sigT(t),checked:false}}
+    if(t.status==="expired")return {filled:false,checked:false};
+    return null;
+  }
+  const agg=l=>{const n=l.length,w=l.filter(x=>x.R>0).length,s=l.reduce((a,x)=>a+x.R,0);return{n,w,s,wr:n?w/n:0}};
+  function bars2(title,groups,sub){
+    const g=groups.filter(x=>x.a.n);if(!g.length)return "";
+    const mx=Math.max(1,...g.map(x=>Math.abs(x.a.s)));
+    return `<section class="card"><header><h2>${esc(title)}</h2>${sub?`<span class="muted" style="font-size:11px">${esc(sub)}</span>`:""}</header><div class="brs">${g.map(x=>{const w=Math.abs(x.a.s)/mx*50;return `<div class="br"><span class="nm" title="${esc(x.k)}">${esc(x.k)}</span><span class="tr"><em></em><i style="${x.a.s>=0?`left:50%;width:${w}%;background:var(--buy)`:`right:50%;width:${w}%;background:var(--sell)`}"></i></span><span class="vl"><b class="${cls(x.a.s)}">${fR(x.a.s)}</b> <small>${Math.round(x.a.wr*100)}% · ${x.a.n}</small></span></div>`}).join("")}</div></section>`;
+  }
+  function group(rows,keyFn,order){const m=new Map();rows.forEach(r=>{const k=keyFn(r);if(k==null)return;(Array.isArray(k)?k:[k]).forEach(kk=>{if(!m.has(kk))m.set(kk,[]);m.get(kk).push(r)})});let ks=[...m.keys()];if(order)ks=order.filter(k=>m.has(k)).concat(ks.filter(k=>!order.includes(k)));return ks.map(k=>({k,a:agg(m.get(k))}))}
+  function renderStats(){
+    if(!$("kpis"))return;
+    const only=$("stOnly").checked;
+    const base=trades.filter(t=>(stInst==="ALL"||t.instrument===stInst)&&t.entry!=null);
+    const rows=[];let sigs=0,unf=0,checked=0,cand=0;
+    base.forEach(t=>{if(t.status==="cancelled")return;cand++;if(chk(t))checked++;const r=res(t,only);if(!r)return;sigs++;if(!r.filled){unf++;return}rows.push({t,...r})});
+    rows.sort((a,b)=>(a.ts||0)-(b.ts||0));
+    const A=agg(rows);
+    const pos=rows.filter(r=>r.R>0).reduce((a,r)=>a+r.R,0),neg=-rows.filter(r=>r.R<0).reduce((a,r)=>a+r.R,0);
+    let cum=0,peak=0,dd=0;const pts=rows.map(r=>{cum+=r.R;peak=Math.max(peak,cum);dd=Math.max(dd,peak-cum);return cum});
+    const seen=new Map();base.forEach(t=>{if(t.dirCorrect===true||t.dirCorrect===false){const k=t.instrument+"|"+(t.runId||t.date);if(!seen.has(k))seen.set(k,t.dirCorrect)}});const dv=[...seen.values()];
+    $("kpis").innerHTML=[
+      ["Итог",A.n?fR(A.s):"—",`${A.n} сделок`,cls(A.s)],
+      ["Винрейт",A.n?Math.round(A.wr*100)+"%":"—",`${A.w} из ${A.n} в плюс`],
+      ["Средняя сделка",A.n?fR(A.s/A.n):"—","на одну сделку",cls(A.s)],
+      ["Profit factor",neg?(pos/neg).toFixed(2):A.n?"∞":"—","прибыль / убыток"],
+      ["Макс. просадка",A.n?fR(-dd):"—","от пика кривой",dd?"neg":""],
+      ["Исполняемость",sigs?Math.round((sigs-unf)/sigs*100)+"%":"—",`${sigs-unf} из ${sigs} сигналов`],
+      ["Направление",dv.length?Math.round(dv.filter(Boolean).length/dv.length*100)+"%":"—",`прогнозы buy/sell: ${dv.filter(Boolean).length}/${dv.length}`],
+      ["Проверено",cand?Math.round(checked/cand*100)+"%":"—",`${checked} из ${cand} по свечам`]
+    ].map(([k,v,s,c])=>`<div class="kpi"><span>${k}</span><b class="${c||""}">${v}</b><small>${esc(s)}</small></div>`).join("");
+    $("eqSub").textContent=A.n?`${A.n} сделок · ${fR(A.s)}`:"";
+    drawEq(pts,rows);
+    // разрезы
+    const hr=r=>{const ts=r.ts;if(ts==null)return null;const h=new Date(ts*1000).getUTCHours();return h<12?"до 12:00":h<14?"12:00–14:00":h<18?"14:00–18:00":h<21?"18:00–21:00":"после 21:00"};
+    const conf=r=>{const t=r.t;const p=t.side==="buy"?t.buyPct:t.sellPct;if(p==null)return null;return p<50?"меньше 50%":p<55?"50–54%":p<60?"55–59%":"60% и выше"};
+    const rul=r=>{const m=String((r.t.orderType||"")+" "+(r.t.note||"")).match(/\b(r\d{2}|c-\d{8}-\d)\b/g);return m?[...new Set(m)]:null};
+    const G={
+      inst:group(rows,r=>NAME[r.t.instrument],["GER40","Brent","Золото"]),
+      kind:group(rows,r=>r.t.kind==="main"?"основная":"запасная"),
+      side:group(rows,r=>r.t.side==="buy"?"покупки":"продажи"),
+      ot:group(rows,r=>OTN[otype(r.t)]),
+      hr:group(rows,hr,["до 12:00","12:00–14:00","14:00–18:00","18:00–21:00","после 21:00"]),
+      wd:group(rows,r=>r.ts==null?null:WD[new Date(r.ts*1000).getUTCDay()],["Пн","Вт","Ср","Чт","Пт"]),
+      mo:group(rows,r=>{const d=String(r.t.date);return MONTHS[+d.slice(5,7)-1]+" "+d.slice(0,4)}),
+      conf:group(rows,conf,["меньше 50%","50–54%","55–59%","60% и выше"]),
+      rule:group(rows,rul).sort((a,b)=>a.a.s-b.a.s),
+      out:group(rows,r=>OUT[r.out]||ST[r.out]?.[0]||r.out,["TP2","TP1 + б/у","TP1 + закрыта","закрыта по времени","закрыта","стоп"])
+    };
+    // отменённые: что было бы
+    const canc=base.filter(t=>t.status==="cancelled"&&filledC(t)).map(t=>({t,R:chk(t).R}));
+    const ca=agg(canc);
+    $("breaks").innerHTML=
+      bars2("По инструментам",G.inst)+bars2("Основная или запасная",G.kind)+
+      bars2("Тип входа",G.ot)+bars2("Покупки и продажи",G.side)+
+      bars2("Час входа (Ташкент)",G.hr)+bars2("День недели",G.wd)+
+      bars2("Уверенность прогноза",G.conf,"% за сторону сделки")+bars2("Месяц",G.mo)+
+      bars2("Правила в условии сделки",G.rule.slice(0,12),"сделки, где правило упомянуто")+bars2("Чем закончились",G.out)+
+      (canc.length?`<section class="card"><header><h2>Отменённые: если бы не отменили</h2></header><div class="brs"><div class="br"><span class="nm">исполнились бы</span><span class="tr"><em></em><i style="${ca.s>=0?`left:50%;width:${Math.min(50,Math.abs(ca.s)/Math.max(1,Math.abs(ca.s))*50)}%;background:var(--buy)`:`right:50%;width:50%;background:var(--sell)`}"></i></span><span class="vl"><b class="${cls(ca.s)}">${fR(ca.s)}</b> <small>${Math.round(ca.wr*100)}% · ${ca.n}</small></span></div></div><p class="note2">${ca.s<0?"Отмены сберегли ":"Отмены стоили "}${Math.abs(ca.s).toFixed(2)}R: столько дали бы отменённые сигналы, исполнившиеся по свечам.</p></section>`:"");
+    // дыры
+    const DIM={inst:"",kind:"",side:"",ot:"вход ",hr:"время ",wd:"",mo:"",conf:"уверенность ",rule:"правило "};
+    const cand2=[];Object.entries(G).forEach(([d,l])=>{if(d==="out")return;l.forEach(x=>{if(x.a.n>=3)cand2.push({d,k:x.k,a:x.a})})});
+    const bad=cand2.filter(x=>x.a.s<0).sort((a,b)=>a.a.s-b.a.s).slice(0,5),good=cand2.filter(x=>x.a.s>0).sort((a,b)=>b.a.s-a.a.s).slice(0,3);
+    const line=(x,g)=>`<div class="hole${g?" good":""}">${esc(DIM[x.d]+x.k)}: <b class="${cls(x.a.s)}">${fR(x.a.s)}</b> за ${x.a.n} сдел., винрейт ${Math.round(x.a.wr*100)}% — ${g?"держим":"под вопросом, разобрать"}</div>`;
+    $("holes").innerHTML=rows.length<3?`<div class="muted">Мало сделок для выводов.</div>`:(bad.length?bad.map(x=>line(x,false)).join(""):`<div class="muted">Убыточных групп от 3 сделок нет.</div>`)+good.map(x=>line(x,true)).join("")+(only&&checked<cand?`<div class="muted" style="font-size:11px">Пока проверено ${checked} из ${cand} сигналов. GER40 и Brent добавятся после подключения тарифа Twelve Data с ними.</div>`:"");
+  }
+  let eqData=null;
+  function drawEq(pts,rows){eqData={pts,rows};paintEq()}
+  function paintEq(){
+    const svg=$("eq");if(!svg||!eqData)return;const W=svg.clientWidth||600,H=220,p={l:44,r:12,t:12,b:24};
+    const {pts,rows}=eqData;
+    if(!pts.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" fill="#787b86" text-anchor="middle" font-size="12">Нет закрытых сделок</text>`;return}
+    const v=[0,...pts],mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1;
+    const x=i=>p.l+(W-p.l-p.r)*i/(v.length-1||1),y=val=>p.t+(H-p.t-p.b)*(1-(val-mn)/rg);
+    const path=v.map((val,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(val).toFixed(1)).join("");
+    const area=path+`L${x(v.length-1).toFixed(1)} ${y(0).toFixed(1)}L${x(0).toFixed(1)} ${y(0).toFixed(1)}Z`;
+    const last=v[v.length-1],col=last>=0?"#089981":"#f23645";
+    const ticks=[mn,0,mx].filter((a,i,arr)=>arr.indexOf(a)===i);
+    const dots=rows.map((r,i)=>`<circle cx="${x(i+1).toFixed(1)}" cy="${y(v[i+1]).toFixed(1)}" r="2.5" fill="${r.R>0?"#089981":r.R<0?"#f23645":"#787b86"}"><title>${esc(NAME[r.t.instrument]+" "+String(r.t.date).slice(5,16).replace("T"," ")+" "+fR(r.R))}</title></circle>`).join("");
+    const d0=rows[0]&&String(rows[0].t.date).slice(5,10),d1=rows.length&&String(rows[rows.length-1].t.date).slice(5,10);
+    svg.innerHTML=`<defs><linearGradient id="eqg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".25"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`+
+      ticks.map(t=>`<line x1="${p.l}" x2="${W-p.r}" y1="${y(t)}" y2="${y(t)}" stroke="${t===0?"#434651":"#2a2e39"}" stroke-dasharray="${t===0?"":"3 3"}"/><text x="${p.l-6}" y="${y(t)+4}" fill="#787b86" font-size="11" text-anchor="end" font-family="ui-monospace,Menlo,monospace">${esc(fR(t))}</text>`).join("")+
+      `<path d="${area}" fill="url(#eqg)"/><path d="${path}" fill="none" stroke="${col}" stroke-width="2"/>${dots}`+
+      `<text x="${p.l}" y="${H-6}" fill="#787b86" font-size="11">${esc(d0?d0.split("-").reverse().join("."):"")}</text><text x="${W-p.r}" y="${H-6}" fill="#787b86" font-size="11" text-anchor="end">${esc(d1?d1.split("-").reverse().join("."):"")}</text>`;
+  }
+  const eqRO=new ResizeObserver(()=>paintEq());eqRO.observe($("eq"));
+  document.querySelectorAll(".st-sym").forEach(b=>b.addEventListener("click",()=>{stInst=b.dataset.s;document.querySelectorAll(".st-sym").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderStats()}));
+  $("stOnly").addEventListener("change",renderStats);
+
+  /* ===== Прогноз ===== */
+  let forecasts=[],insights=null;
+  const setupOf=t=>{const c=chk(t);const k=otype(t);const ts=c&&c.fillT?isoT(c.fillT):sigT(t);const h=ts==null?null:new Date(ts*1000).getUTCHours();
+    const w=h==null?"":h<14?"утро (до 14:00)":h<18?"день (14–18)":h<21?"США (18–21)":"вечер (после 21)";
+    return `${NAME[t.instrument]} · ${t.side==="buy"?"покупка":"продажа"} · ${OTN[k]} · ${w}`};
+  function renderSchemes(){
+    const g=new Map();
+    trades.forEach(t=>{if(t.status==="cancelled"||!filledC(t))return;const k=setupOf(t);if(!g.has(k))g.set(k,[]);g.get(k).push(chk(t).R)});
+    const rows=[...g.entries()].map(([k,l])=>({k,n:l.length,w:l.filter(x=>x>0).length,s:l.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.s-a.s);
+    $("schTbl").innerHTML=`<thead><tr><th>Схема</th><th>Сделок</th><th>В плюс</th><th>Итог</th><th>Вывод</th></tr></thead><tbody>`+(rows.length?rows.map(r=>{const wr=r.w/r.n;const v=r.n<4?"мало данных":r.s>0&&wr>=.55?"работает":r.s<0?"не работает":"нейтрально";
+      return `<tr><td>${esc(r.k)}</td><td class="num">${r.n}</td><td class="num">${Math.round(wr*100)}%</td><td class="num ${cls(r.s)}">${fR(r.s)}</td><td><span class="vd ${v==="работает"?"ok":v==="не работает"?"bad":""}">${v}</span></td></tr>`}).join(""):`<tr><td colspan="5" class="muted">Нет проверенных сделок</td></tr>`)+`</tbody>`;
+  }
+  function renderForecast(){
+    if(!$("fcCards"))return;
+    renderSchemes();
+    const list=forecasts.slice().sort((a,b)=>String(b.date+b.session).localeCompare(String(a.date+a.session))||String(a.instrument).localeCompare(String(b.instrument)));
+    const latest=list.length?list[0].date:null;
+    const cur=list.filter(f=>f.date===latest),past=list.filter(f=>f.date!==latest&&f.result);
+    $("fcSub").textContent=latest?`на ${String(latest).split("-").reverse().join(".")}`:"";
+    const card=f=>{const p=+f.prob||0;const res=f.result?`<div class="fres ${f.result==="hit"?"pos":f.result==="miss"?"neg":""}">${f.result==="hit"?"✓ сбылся":f.result==="miss"?"✗ не сбылся":"— не было сетапа"}${f.resultNote?" · "+esc(f.resultNote):""}</div>`:"";
+      return `<article class="fc"><div class="fch"><span class="ico ${esc(f.instrument)}">${ICO[f.instrument]||""}</span><b>${esc(NAME[f.instrument]||f.instrument)}</b><span class="side ${f.side==="sell"?"sell":"buy"}" style="padding:2px 8px">${f.side==="sell"?"SELL":"BUY"}</span><span class="muted">${esc(f.session||"")}</span><span class="pr">${p?p+"%":"—"}</span></div>
+        <div class="fsetup">${esc(f.setup||"")}</div>
+        ${f.plan?`<p>${esc(f.plan)}</p>`:""}
+        ${f.basis?`<div class="fbasis">На истории: ${esc(f.basis)}</div>`:""}
+        ${f.manage?`<div class="fbasis">Сопровождение: ${esc(f.manage)}</div>`:""}${res}</article>`};
+    $("fcCards").innerHTML=cur.length?cur.map(card).join(""):`<div class="empty">Прогнозов пока нет. Их добавляют прогоны перед сессиями.</div>`;
+    if(past.length){const hit=past.filter(f=>f.result==="hit").length,miss=past.filter(f=>f.result==="miss").length;$("fcSub").textContent+=` · точность прошлых: ${hit}/${hit+miss}`}
+    const ins=insights||{};
+    const blk=a=>(a||[]).map(x=>`<div class="hole${x.kind==="good"?" good":x.kind==="info"?" info":""}">${x.title?`<b>${esc(x.title)}</b> `:""}${esc(x.text)}</div>`).join("");
+    $("mgBody").innerHTML=ins.management?.length?blk(ins.management):`<div class="muted">Разбор появится после пересчёта сделок.</div>`;
+    $("ptBody").innerHTML=ins.patterns?.length?blk(ins.patterns):`<div class="muted">Пока нет.</div>`;
+  }
+
+  $("migBtn").addEventListener("click",async()=>{
+    const b=$("migBtn"),msg=$("migMsg");b.disabled=true;msg.textContent="Переношу…";
+    try{
+      if(mcpNs===undefined)mcpNs=(await window.claude?.use("mcp"))||null;
+      if(!mcpNs||!db)throw new Error("нет доступа к базе");
+      let total=0;
+      for(const c of ["trades","runs","rules","news","forecasts","config"]){
+        const sn=await db.collection(c).get();
+        const docs=sn.docs.map(d=>({id:d.id,data:d.data()}));
+        for(let i=0;i<docs.length;i+=25){
+          const vals=docs.slice(i,i+25).map(d=>{const j=JSON.stringify(d.data);let tag;do{tag="$j"+Math.random().toString(36).slice(2,8)+"$"}while(j.includes(tag));return `('${c}','${String(d.id).replace(/'/g,"''")}',${tag}${j}${tag}::jsonb)`}).join(",");
+          await mcpNs.callTool("Supabase","execute_sql",{project_id:SB_PROJECT,query:`insert into public.journal(coll,id,data) values ${vals} on conflict (coll,id) do update set data=excluded.data`});
+          total+=Math.min(25,docs.length-i);msg.textContent=`Перенесено ${total}…`;
+        }
+      }
+      msg.textContent=`Готово: перенесено ${total} записей в Supabase. Напиши Claude «перенёс».`;
+    }catch(e){msg.textContent="Ошибка: "+(e&&(e.message||e.code)||e)+". Нажми ещё раз.";b.disabled=false}
+  });
+  function onTrades(){renderStats();if(!$("view-forecast").hidden)renderForecast();if(!$("view-chart").hidden){renderTList();renderDet();drawOverlays()}}
+
+  renderHeat();renderFeed();renderPerf();renderRules();renderStats();
+  show(hashView());
+
+  (async()=>{
+    const timer=setTimeout(()=>setStatus("журнал не отвечает"),10000);
+    try{
+      const [d,u]=await Promise.all([window.claude?.use("db"),window.claude?.use("user")]);
+      if(!d){clearTimeout(timer);setStatus("нужен вход в аккаунт");$("feed").innerHTML=`<div class="month"><div class="empty">Журнал доступен после входа в аккаунт.</div></div>`;return}
+      db=d;try{canEdit=u?await u.canEdit():false}catch(e){canEdit=false}
+      db.collection("trades").onSnapshot(s=>{trades=s.docs.map(x=>({_id:x.id,...x.data()}));if(!s.metadata.fromCache){clearTimeout(timer);setStatus("обновлено "+new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Tashkent"}),true)}renderFeed();renderPerf();onTrades()},e=>{clearTimeout(timer);setStatus("журнал недоступен ("+e.code+")")});
+      db.collection("forecasts").onSnapshot(s=>{forecasts=s.docs.map(x=>({_id:x.id,...x.data()}));if(!$("view-forecast").hidden)renderForecast()},()=>{});
+      try{db.doc("config/insights").onSnapshot(s=>{const d=s&&s.data&&s.data();if(d){insights=d;if(!$("view-forecast").hidden)renderForecast()}},()=>{})}catch(e){}
+      try{db.doc("config/feeds").onSnapshot(s=>{const d=s&&s.data&&s.data();if(d&&typeof d==="object"){feedCfg=d;Object.keys(candleCache).forEach(k=>delete candleCache[k]);if(!$("view-chart").hidden)openChart()}},()=>{})}catch(e){}
+      db.collection("rules").onSnapshot(s=>{rules=s.docs.map(x=>({_id:x.id,...x.data()}));renderRules()},()=>{$("rules").innerHTML=`<div class="empty">Правила недоступны.</div>`});
+      db.collection("news").onSnapshot(s=>{storedNews=s.docs.map(x=>({_id:x.id,...x.data()}));if(!$("view-market").hidden)renderNews()},()=>{});
+    }catch(e){clearTimeout(timer);setStatus("журнал недоступен")}
+  })();
+})();
+</script>
+
+</body></html>
