@@ -9,7 +9,8 @@
 #authBox button{font:600 15px inherit;padding:11px;border:0;border-radius:6px;background:#2962ff;color:#fff;cursor:pointer}
 #authBox .lnk{background:none;color:#787b86;font-weight:400;padding:4px}
 #authErr{color:#f23645;font-size:13px;min-height:1em}
-#migBtn,#migMsg{display:none!important}
+#migBtn,#migMsg,.kv:has(#migBtn){display:none!important}
+@media (max-width:600px){.sch th,.sch td{padding:6px 8px}.sch{font-size:11px}}
 #signOut{position:fixed;right:12px;bottom:12px;z-index:6;background:#1e222d;border:1px solid #2a2e39;color:#787b86;border-radius:6px;padding:6px 10px;font-size:12px;cursor:pointer}
 </style>
 <div id="authBox" hidden>
@@ -210,7 +211,9 @@ details[open] > summary .car{transform:rotate(90deg)}
 .rule .n{font-family:var(--f-num);color:var(--muted);font-size:11px;padding-top:2px}
 .rule p{margin:0;color:var(--ink)}
 .rule .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.tag{font-size:10px;padding:1px 6px;border-radius:3px;background:var(--raise);color:var(--muted);white-space:nowrap}
+.tag{font-size:10px;padding:1px 6px;border-radius:3px;background:var(--raise);color:var(--muted);white-space:normal;overflow-wrap:anywhere;max-width:100%}
+html,body{overflow-x:clip}
+.wrap > *,.cols > *,.card{min-width:0}
 .tag.inst{color:var(--ink2)}
 .tag.me{background:var(--accent-soft);color:#8fa8ff}
 .acts{display:flex;gap:2px}
