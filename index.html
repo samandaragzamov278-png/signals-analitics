@@ -209,7 +209,7 @@ details[open] > summary .car{transform:rotate(90deg)}
 .agc .c{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}.agc .c b{color:var(--ink);font-family:var(--f-num)}
 .agc details{font-size:12px}.agc summary{cursor:pointer;color:var(--accent)}.agc pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;font:inherit;color:var(--ink2);max-height:320px;overflow:auto}
 .agf{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
-.agf select{background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:34px;max-width:100%}
+.agf select{width:auto;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:34px;max-width:100%}
 .agt th,.agt td{white-space:nowrap}.agt td:first-child{white-space:normal;min-width:130px}
 .agm{padding:10px 14px;border-bottom:1px solid var(--line);display:grid;gap:4px;min-width:0}.agm:last-child{border-bottom:0}
 .agm .h{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.agm .h b{overflow-wrap:anywhere;min-width:0}
@@ -561,7 +561,7 @@ details.res > summary:hover{background:var(--raise)}
   <section class="card" aria-labelledby="sc-h">
     <header><h2 id="sc-h">Наши схемы и их статистика</h2><span class="muted" style="font-size:11px">по сделкам, проверенным по свечам</span></header>
     <div class="scroll"><table class="sch" id="schTbl"></table></div>
-    <p class="note2">Схема = инструмент + направление + тип входа + время. Прогноз опирается на схемы минимум из 4 сделок; меньше — «мало данных».</p>
+    <p class="note2">Схема = инструмент + направление + тип входа + время. Прогноз опирается на схемы минимум из 30 сделок; меньше — «мало данных».</p>
   </section>
   <section class="card" aria-labelledby="mg-h">
     <header><h2 id="mg-h">Сопровождение: когда фиксировать и когда в б/у</h2></header>
@@ -582,7 +582,7 @@ details.res > summary:hover{background:var(--raise)}
     <div class="agf"><select id="agtInst" aria-label="Рынок"><option value="">Все рынки</option><option value="GOLD">Золото</option><option value="GER40">GER40</option><option value="BRENT">Brent</option></select>
       <select id="agtTf" aria-label="Таймфрейм"><option value="">Все ТФ</option><option>15m</option><option>1h</option><option>4h</option></select>
       <select id="agtFam" aria-label="Группа"><option value="">Все группы</option></select>
-      <select id="agtSort" aria-label="Сортировка"><option value="avgR">по среднему R</option><option value="win">по проценту</option><option value="n">по числу сделок</option><option value="sumR">по сумме R</option></select></div>
+      <select id="agtSort" aria-label="Сортировка"><option value="exam">по экзамену</option><option value="avgR">по среднему R</option><option value="win">по проценту</option><option value="n">по числу сделок</option><option value="sumR">по сумме R</option><option value="pf">по profit factor</option><option value="yrs_pos">по устойчивости</option></select></div>
     <div class="scroll"><table class="sch agt" id="agtTbl"></table></div>
     <p class="note2" id="agtNote"></p>
   </section>
@@ -623,7 +623,7 @@ details.res > summary:hover{background:var(--raise)}
     <div class="holes" id="holes"></div>
   </section>
   <div class="grid2" id="breaks"></div>
-  <p class="foot">R — результат в рисках: стоп = −1R. TP1 закрывает половину позиции, остаток в безубыток. Винрейт — доля сделок с результатом больше нуля. «Проверено» — исход пересчитан по свечам Twelve Data, остальное — по оценке прогонов без внутридневных данных.</p>
+  <p class="foot">R — результат в рисках: стоп = −1R. TP1 закрывает половину позиции, остаток в безубыток. Винрейт — доля сделок с результатом больше нуля. «Проверено» — исход пересчитан по 5-минутным свечам с проверкой времени и условий входа, издержки вычтены.</p>
 </main>
 
 <script>
@@ -1165,7 +1165,7 @@ details.res > summary:hover{background:var(--raise)}
     const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);const d=$("chDet");
     if(!t){d.hidden=true;return}
     const c=chk(t);d.hidden=false;
-    const res=c?(filledC(t)?`<div>Вход <b>${esc(hhmm(isoT(c.fillT)))}</b> → выход <b>${esc(hhmm(isoT(c.exitT)))}</b> · <b class="${cls(c.R)}">${esc(OUT[c.outcome]||c.outcome)} ${fR(c.R)}</b>${c.mfe!=null?` · максимум в плюс ${esc(c.mfe)}R, в минус ${esc(c.mae)}R`:""}</div>`:`<div>По свечам вход не исполнился в окне ${esc((c.win||[]).join(" – "))}.</div>`)+(t.status==="cancelled"?`<div class="muted">Сигнал был отменён — итог выше «если бы не отменили».</div>`:"")+(c.cond?`<div class="muted">Доп. условие (новости, CHoCH) в пересчёте не проверялось — только уровни и время.</div>`:""):`<div class="muted">Исход ещё не пересчитан по свечам${chInst!=="GOLD"?" — нужен тариф Twelve Data с этим инструментом":""}.</div>`;
+    const res=c?(filledC(t)?`<div>Вход <b>${esc(hhmm(isoT(c.fillT)))}</b> → выход <b>${esc(hhmm(isoT(c.exitT)))}</b> · <b class="${cls(c.R)}">${esc(OUT[c.outcome]||c.outcome)} ${fR(c.R)}</b>${c.mfe!=null?` · максимум в плюс ${esc(c.mfe)}R, в минус ${esc(c.mae)}R`:""}</div>`:`<div>По свечам вход не исполнился в окне ${esc((c.win||[]).join(" – "))}.</div>`)+(t.status==="cancelled"?`<div class="muted">Сигнал был отменён — итог выше «если бы не отменили».</div>`:"")+(c.cond?`<div class="muted">Доп. условие (новости, CHoCH) в пересчёте не проверялось — только уровни и время.</div>`:""):`<div class="muted">Исход ещё не пересчитан по свечам.</div>`;
     d.innerHTML=`<div><span class="side ${t.side}${t.kind==="main"?"":" alt"}" style="padding:2px 8px">${t.side==="buy"?"BUY":"SELL"}</span> <b>${esc(String(t.date).slice(0,16).replace("T"," "))}</b> · вход <b>${f(t.entry,chInst)}</b> · стоп <b>${f(t.stop,chInst)}</b> · TP <b>${f(t.tp1,chInst)} / ${f(t.tp2,chInst)}</b></div>${res}${t.orderType?`<div class="muted">Условие: ${esc(t.orderType)}</div>`:""}`;
   }
   function renderTList(){
@@ -1292,8 +1292,8 @@ details.res > summary:hover{background:var(--raise)}
     const DIM={inst:"",kind:"",side:"",ot:"вход ",hr:"время ",wd:"",mo:"",conf:"уверенность ",rule:"правило ",tool:"инструмент ",pair:"связка "};
     const cand2=[];Object.entries(G).forEach(([d,l])=>{if(d==="out"||d==="pair")return;l.forEach(x=>{if(x.a.n>=3)cand2.push({d,k:x.k,a:x.a})})});
     const bad=cand2.filter(x=>x.a.s<0).sort((a,b)=>a.a.s-b.a.s).slice(0,5),good=cand2.filter(x=>x.a.s>0).sort((a,b)=>b.a.s-a.a.s).slice(0,3);
-    const line=(x,g)=>`<div class="hole${g?" good":""}">${esc(DIM[x.d]+x.k)}: <b class="${cls(x.a.s)}">${fR(x.a.s)}</b> за ${x.a.n} сдел., винрейт ${Math.round(x.a.wr*100)}% — ${g?"держим":"под вопросом, разобрать"}</div>`;
-    $("holes").innerHTML=rows.length<3?`<div class="muted">Мало сделок для выводов.</div>`:(bad.length?bad.map(x=>line(x,false)).join(""):`<div class="muted">Убыточных групп от 3 сделок нет.</div>`)+good.map(x=>line(x,true)).join("")+(only&&checked<cand?`<div class="muted" style="font-size:11px">Пока проверено ${checked} из ${cand} сигналов. GER40 и Brent добавятся после подключения тарифа Twelve Data с ними.</div>`:"");
+    const line=(x,g)=>`<div class="hole${g?" good":""}">${esc(DIM[x.d]+x.k)}: <b class="${cls(x.a.s)}">${fR(x.a.s)}</b> за ${x.a.n} сдел., винрейт ${Math.round(x.a.wr*100)}% — ${x.a.n<30?(g?"в плюсе, но сделок мало для вывода":"в минусе, но сделок мало для вывода"):g?"держим":"под вопросом, разобрать"}</div>`;
+    $("holes").innerHTML=rows.length<3?`<div class="muted">Мало сделок для выводов.</div>`:(bad.length?bad.map(x=>line(x,false)).join(""):`<div class="muted">Убыточных групп от 3 сделок нет.</div>`)+good.map(x=>line(x,true)).join("")+(only&&checked<cand?`<div class="muted" style="font-size:11px">Пока проверено ${checked} из ${cand} сигналов.</div>`:"");
   }
   let eqData=null;
   function drawEq(pts,rows){eqData={pts,rows};paintEq()}
@@ -1367,7 +1367,7 @@ details.res > summary:hover{background:var(--raise)}
     const g=new Map();
     trades.forEach(t=>{if(t.status==="cancelled"||!filledC(t))return;const k=setupOf(t);if(!g.has(k))g.set(k,[]);g.get(k).push(chk(t).R)});
     const rows=[...g.entries()].map(([k,l])=>({k,n:l.length,w:l.filter(x=>x>0).length,s:l.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.s-a.s);
-    $("schTbl").innerHTML=`<thead><tr><th>Схема</th><th>Сделок</th><th>В плюс</th><th>Итог</th><th>Вывод</th></tr></thead><tbody>`+(rows.length?rows.map(r=>{const wr=r.w/r.n;const v=r.n<4?"мало данных":r.s>0&&wr>=.55?"работает":r.s<0?"не работает":"нейтрально";
+    $("schTbl").innerHTML=`<thead><tr><th>Схема</th><th>Сделок</th><th>В плюс</th><th>Итог</th><th>Вывод</th></tr></thead><tbody>`+(rows.length?rows.map(r=>{const wr=r.w/r.n;const v=r.n<30?"мало данных":r.s>0&&wr>=.55?"работает":r.s<0?"не работает":"нейтрально";
       return `<tr><td>${esc(r.k)}</td><td class="num">${r.n}</td><td class="num">${Math.round(wr*100)}%</td><td class="num ${cls(r.s)}">${fR(r.s)}</td><td><span class="vd ${v==="работает"?"ok":v==="не работает"?"bad":""}">${v}</span></td></tr>`}).join(""):`<tr><td colspan="5" class="muted">Нет проверенных сделок</td></tr>`)+`</tbody>`;
   }
   function renderForecast(){
@@ -1415,16 +1415,16 @@ details.res > summary:hover{background:var(--raise)}
 
   /* ---------- агенты ---------- */
   let agData=null,agBusy=false,agTour=null;
-  const AGS={confirmed:["подтверждено","win"],weak:["слабое","live"],rejected:["опровергнуто","loss"],insufficient:["мало данных",""],active:["",""],open:["открыт","live"]};
+  const AGS={confirmed:["подтверждено","win"],weak:["слабое","live"],rejected:["опровергнуто","loss"],insufficient:["мало данных",""],exam_fail:["провал экзамена","loss"],active:["",""],open:["открыт","live"]};
   const AGK={knowledge:"знание",error:"ошибка",question:"вопрос",verdict:"вердикт",accuracy:"точность",hypothesis:"гипотеза",report:"отчёт"};
   const INM={GER40:"GER40",GOLD:"Золото",BRENT:"Brent",ALL:"все рынки"};
   async function loadAgents(){
     if(agData||agBusy)return;agBusy=true;
     try{
       await window.claude?.use?.("db");const sb=window.__sb;if(!sb)throw new Error("Память агентов доступна только на сайте.");
-      const [a,m,t]=await Promise.all([sb.from("agents").select("id,name,role,instruction,version,updated_at").order("id"),sb.from("agent_memory").select("*").order("updated_at",{ascending:false}).limit(1000),sb.from("journal").select("id,data").eq("coll","config").in("id",["tournament"])]);
+      const [a,m]=await Promise.all([sb.from("agents").select("id,name,role,instruction,version,updated_at").order("id"),sb.from("agent_memory").select("*").order("updated_at",{ascending:false}).limit(1000)]);
       if(a.error||m.error)throw new Error((a.error||m.error).message);
-      agData={a:a.data||[],m:m.data||[]};agTour=(t.data||[]).find(x=>x.id==="tournament")?.data||null;
+      agData={a:a.data||[],m:m.data||[]};try{const j=await (await fetch("tournament.json",{cache:"no-cache"})).json();agTour={sub:j.sub,note:j.note,rows:j.rows.map(v=>Object.fromEntries(j.cols.map((c,i)=>[c,v[i]])))}}catch(e){agTour=null}
       $("agmA").innerHTML=`<option value="">Все агенты</option>`+agData.a.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
       if(agTour)$("agtFam").innerHTML=`<option value="">Все группы</option>`+[...new Set(agTour.rows.map(r=>r.fam))].map(x=>`<option>${esc(x)}</option>`).join("");
       renderAgents();
@@ -1443,7 +1443,7 @@ details.res > summary:hover{background:var(--raise)}
     const I=$("agtInst").value,F=$("agtTf").value,G=$("agtFam").value,S=$("agtSort").value;
     const l=agTour.rows.filter(r=>(!I||r.inst===I)&&(!F||r.tf===F)&&(!G||r.fam===G)).sort((a,b)=>(b[S]??-9)-(a[S]??-9)).slice(0,60);
     $("agtSub").textContent=agTour.sub||"";$("agtNote").textContent=agTour.note||"";
-    $("agtTbl").innerHTML=`<thead><tr><th>Инструмент</th><th>Рынок</th><th>ТФ</th><th>RR</th><th>Сделок</th><th>Успех</th><th>Средний R</th><th>Сумма R</th><th>PF</th><th>Просадка</th><th>Лет в плюс</th><th>Статус</th></tr></thead><tbody>`+l.map(r=>{const st=AGS[r.st]||["не прошёл",""];return `<tr><td>${esc(r.tool)}<div class="muted" style="font-size:11px">${esc(r.fam)}</div></td><td>${esc(INM[r.inst]||r.inst)}</td><td>${esc(r.tf)}</td><td>${r.rr}</td><td>${Number(r.n).toLocaleString("ru-RU")}</td><td>${Math.round(r.win*100)}%</td><td class="${cls(r.avgR)}">${(r.avgR>0?"+":"")+Number(r.avgR).toFixed(3)}</td><td class="${cls(r.sumR)}">${Math.round(r.sumR)}</td><td>${Number(r.pf).toFixed(2)}</td><td>${Math.round(r.mdd)}R</td><td>${Math.round((r.yrs_pos||0)*100)}%</td><td><span class="st ${st[1]}">${esc(st[0])}</span></td></tr>`}).join("")+`</tbody>`;
+    $("agtTbl").innerHTML=`<thead><tr><th>Инструмент</th><th>Рынок</th><th>ТФ</th><th>RR</th><th>Сделок</th><th>Успех</th><th>Средний R</th><th>Сумма R</th><th>PF</th><th>Просадка</th><th>Стопов подряд</th><th>Лет в плюс</th><th>Экзамен</th><th>2025–26</th><th>Статус</th></tr></thead><tbody>`+l.map(r=>{const st=r.st==="rejected"?(r.avgR>0?["не прошёл отбор",""]:["в минусе","loss"]):AGS[r.st]||["",""];return `<tr><td>${esc(r.tool)}<div class="muted" style="font-size:11px">${esc(r.fam)}</div></td><td>${esc(INM[r.inst]||r.inst)}</td><td>${esc(r.tf)}</td><td>${r.rr}</td><td>${Number(r.n).toLocaleString("ru-RU")}</td><td>${Math.round(r.win*100)}%</td><td class="${cls(r.avgR)}">${(r.avgR>0?"+":"")+Number(r.avgR).toFixed(3)}</td><td class="${cls(r.sumR)}">${Math.round(r.sumR)}</td><td>${Number(r.pf).toFixed(2)}</td><td>${Math.round(r.mdd)}R</td><td>${r.ls}</td><td>${Math.round((r.yrs_pos||0)*100)}%</td><td class="${cls(r.exam)}">${r.exam==null?"—":(r.exam>0?"+":"")+r.exam.toFixed(3)}</td><td class="${cls(r.recent)}">${r.recent==null?"—":(r.recent>0?"+":"")+r.recent.toFixed(3)}</td><td><span class="st ${st[1]}">${esc(st[0])}</span></td></tr>`}).join("")+`</tbody>`;
   }
   function renderMem(){
     const A=$("agmA").value,K=$("agmK").value,I=$("agmI").value;
