@@ -214,6 +214,8 @@ details[open] > summary .car{transform:rotate(90deg)}
 .agm{padding:10px 14px;border-bottom:1px solid var(--line);display:grid;gap:4px;min-width:0}.agm:last-child{border-bottom:0}
 .agm .h{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.agm .h b{overflow-wrap:anywhere;min-width:0}
 .agm p{margin:0;color:var(--ink2);overflow-wrap:anywhere}.agm small{color:var(--muted);font-family:var(--f-num);overflow-wrap:anywhere}
+.opts{display:grid;gap:4px;margin:8px 0 0}.opts div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px;font-size:12px;color:var(--ink2);border-left:2px solid var(--line);padding:2px 0 2px 8px}.opts div.best{border-left-color:var(--accent);color:var(--ink)}.opts b{font-weight:600}.opts i{font-style:normal;color:var(--muted)}
+.lim{display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 14px;font-size:12px;color:var(--muted)}.lim b{color:var(--ink);font-family:var(--f-num)}.lim .bad{color:var(--sell)}.lim .ok{color:var(--buy)}
 .agsum{padding:12px 14px;display:grid;gap:8px}.agsum p{margin:0;overflow-wrap:anywhere}
 
 /* стратегия */
@@ -585,6 +587,13 @@ details.res > summary:hover{background:var(--raise)}
 <main class="wrap" id="view-agents" hidden>
   <div class="agcards" id="agCards"><div class="empty">Загружаю агентов…</div></div>
   <section class="card" id="agSumC" hidden aria-labelledby="ags-h"><header><h2 id="ags-h">Сводный вывод</h2><span class="muted" id="agSumD" style="font-size:11px"></span></header><div class="agsum" id="agSum"></div></section>
+  <section class="card" id="limC" hidden aria-labelledby="lim-h"><header><h2 id="lim-h">Лимиты риска сейчас</h2><span class="muted" style="font-size:11px">считает код каждые 5 минут</span></header><div class="lim" id="lim"></div></section>
+  <section class="card" id="papC" hidden aria-labelledby="pap-h">
+    <header><h2 id="pap-h">Бумажный учёт кандидатов</h2><span class="muted" style="font-size:11px">без денег, с 25.12.2026</span></header>
+    <div class="scroll"><table class="sch agt" id="papT"></table></div>
+    <div class="scroll"><table class="sch agt" id="papL"></table></div>
+    <p class="note2">«Отказ» — сумма R, при которой схему закрываем. «Доказан» — при которой верим. Обе линии сдвигаются с числом сделок. Через 3 года с суммой ниже нуля схема закрывается в любом случае.</p>
+  </section>
   <section class="card" aria-labelledby="agt-h">
     <header><h2 id="agt-h">Рейтинг инструментов на истории</h2><span class="muted" id="agtSub" style="font-size:11px"></span></header>
     <div class="agf"><select id="agtInst" aria-label="Рынок"><option value="">Все рынки</option><option value="GOLD">Золото</option><option value="GER40">GER40</option><option value="BRENT">Brent</option></select>
@@ -762,7 +771,7 @@ details.res > summary:hover{background:var(--raise)}
       return `<h3>${esc(c)}</h3>`+l.map(r=>{n++;
         const isEdit=editId===r._id,isDel=delId===r._id;
         const body=isEdit?`<textarea id="edit-${esc(r._id)}">${esc(r.text)}</textarea><div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-save="${esc(r._id)}">Сохранить</button><button class="btn ghost" data-cancel="1">Отмена</button></div>`
-          :`<p>${esc(r.text)}</p>${r.verdictText?`<p class="why">Проверка на истории: ${esc(r.verdictText)}</p>`:""}<div class="meta">${VT[r.verdict]?`<span class="tag v-${r.verdict}">${VT[r.verdict]}</span>`:""}${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
+          :`<p>${esc(r.text)}</p>${r.verdictText?`<p class="why">Проверка на истории: ${esc(r.verdictText)}</p>`:""}${Array.isArray(r.options)?`<div class="opts">${r.options.map(o=>`<div class="${o.best?"best":""}"><b>${esc(o.k)}${o.best?" ✓":""}</b><span>${esc(o.t)} <i>${esc(o.n)}</i></span></div>`).join("")}</div>`:""}<div class="meta">${VT[r.verdict]?`<span class="tag v-${r.verdict}">${VT[r.verdict]}</span>`:""}${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
         const acts=!canEdit||isEdit?"":isDel?`<span class="confirm">Удалить?<button class="btn red" data-del-yes="${esc(r._id)}">Да</button><button class="btn ghost" data-cancel="1">Нет</button></span>`:`<span class="acts"><button class="ib" data-edit="${esc(r._id)}" aria-label="Изменить">✎</button><button class="ib del" data-del="${esc(r._id)}" aria-label="Удалить">✕</button></span>`;
         return `<div class="rule${r.verdict==="rejected"?" off":""}"><span class="n">${n}</span><div>${body}</div>${acts}</div>`}).join("");
     }).join("");
@@ -917,7 +926,7 @@ details.res > summary:hover{background:var(--raise)}
   }
   function newsFor(inst){
     const live=(newsLive[inst]?.items||[]).map(n=>({...n,dir:anState[inst]?.dirs?.[n.id]}));
-    const st=storedNews.filter(n=>{const ins=n.instruments||[n.instrument||"ALL"];return ins.includes(inst)||ins.includes("ALL")}).map(n=>({id:"db-"+n._id,headline:n.headline,t:n.date?new Date(String(n.date).slice(0,16)+":00Z"):null,source:n.source||"",url:n.url,snip:n.summary||"",dir:(n.impact&&typeof n.impact==="object"?n.impact[inst]:n.impact)||null,hot:n.level==="high",stored:true}));
+    const st=storedNews.filter(n=>{const ins=n.instruments||[n.instrument||"ALL"];return ins.includes(inst)||ins.includes("ALL")}).map(n=>({id:"db-"+n._id,headline:n.headline,t:n.date?new Date(String(n.date).slice(0,16)+":00Z"):null,source:n.source||"",url:n.url,snip:n.summary||"",react:n.react,dir:(n.impact&&typeof n.impact==="object"?n.impact[inst]:n.impact)||null,hot:n.level==="high",stored:true}));
     const seen=new Set();return [...st,...live].filter(n=>{const k=(n.headline||"").toLowerCase().slice(0,60);if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>(b.t||0)-(a.t||0)).slice(0,25);
   }
   function renderNews(loading){
@@ -928,7 +937,7 @@ details.res > summary:hover{background:var(--raise)}
     if(loading&&!list.length){el.innerHTML=h+`<div class="thinking"><span class="dot3"><i></i><i></i><i></i></span>Загружаю новости…</div>`;return}
     if(!list.length){el.innerHTML=h||`<div class="msg">Свежих новостей по ${esc(MK[inst].name)} нет.</div>`;return}
     const DIR={up:"▲ рост",down:"▼ падение",neutral:"нейтрально"};
-    h+=list.map(n=>`<div class="nitem"><span class="nt">${n.t?hm(n.t):""}<br>${n.t?`${+dkey(n.t).slice(8)} ${MON_S[+dkey(n.t).slice(5,7)-1]}`:""}</span><div>${n.url?`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.headline)}</a>`:`<b>${esc(n.headline)}</b>`}${n.snip?`<p class="snip">${esc(n.snip)}</p>`:""}<div class="nmeta">${n.dir?`<span class="imp ${esc(n.dir)}">${DIR[n.dir]||esc(n.dir)}</span>`:""}${n.hot?`<span class="tag hot">важно</span>`:""}${n.source?`<span class="tag">${esc(n.source)}</span>`:""}${n.stored?`<span class="tag">прогон</span>`:""}</div></div></div>`).join("");
+    h+=list.map(n=>`<div class="nitem"><span class="nt">${n.t?hm(n.t):""}<br>${n.t?`${+dkey(n.t).slice(8)} ${MON_S[+dkey(n.t).slice(5,7)-1]}`:""}</span><div>${n.url?`<a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.headline)}</a>`:`<b>${esc(n.headline)}</b>`}${n.snip?`<p class="snip">${esc(n.snip)}</p>`:""}<div class="nmeta">${n.dir?`<span class="imp ${esc(n.dir)}">${DIR[n.dir]||esc(n.dir)}</span>`:""}${n.hot?`<span class="tag hot">важно</span>`:""}${n.source?`<span class="tag">${esc(n.source)}</span>`:""}${n.stored?`<span class="tag">прогон</span>`:""}${n.react&&n.react[inst]?`<span class="tag">${[["15","15 мин"],["60","1 ч"],["240","4 ч"]].filter(q=>n.react[inst][q[0]]!=null).map(q=>q[1]+" "+(n.react[inst][q[0]]>0?"+":"")+String(n.react[inst][q[0]]).replace("-","−")+"%").join(" · ")}</span>`:""}</div></div></div>`).join("");
     el.innerHTML=h;
   }
 
@@ -1431,9 +1440,10 @@ details.res > summary:hover{background:var(--raise)}
     if(agData||agBusy)return;agBusy=true;
     try{
       await window.claude?.use?.("db");const sb=window.__sb;if(!sb)throw new Error("Память агентов доступна только на сайте.");
+      const [pt,cf]=await Promise.all([sb.from("paper_trades").select("*").order("t",{ascending:false}).limit(500),sb.from("journal").select("id,data").eq("coll","config").in("id",["risk","paper"])]);
       const [a,m]=await Promise.all([sb.from("agents").select("id,name,role,instruction,version,updated_at").order("id"),sb.from("agent_memory").select("*").order("updated_at",{ascending:false}).limit(1000)]);
       if(a.error||m.error)throw new Error((a.error||m.error).message);
-      agData={a:a.data||[],m:m.data||[]};try{const j=await (await fetch("tournament.json",{cache:"no-cache"})).json();agTour={sub:j.sub,note:j.note,rows:j.rows.map(v=>Object.fromEntries(j.cols.map((c,i)=>[c,v[i]])))}}catch(e){agTour=null}
+      const cfg=Object.fromEntries((cf.data||[]).map(x=>[x.id,x.data]));agData={a:a.data||[],m:m.data||[],p:pt.data||[],risk:cfg.risk,paper:cfg.paper};try{const j=await (await fetch("tournament.json",{cache:"no-cache"})).json();agTour={sub:j.sub,note:j.note,rows:j.rows.map(v=>Object.fromEntries(j.cols.map((c,i)=>[c,v[i]])))}}catch(e){agTour=null}
       $("agmA").innerHTML=`<option value="">Все агенты</option>`+agData.a.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
       if(agTour)$("agtFam").innerHTML=`<option value="">Все группы</option>`+[...new Set(agTour.rows.map(r=>r.fam))].map(x=>`<option>${esc(x)}</option>`).join("");
       renderAgents();
@@ -1445,7 +1455,17 @@ details.res > summary:hover{background:var(--raise)}
     if(!agData)return;const {a,m}=agData;
     $("agCards").innerHTML=a.map(x=>{const l=m.filter(q=>q.agent===x.id),n=k=>l.filter(q=>q.kind===k).length;return `<article class="agc"><h3>${esc(x.name)}</h3><p>${esc(x.role)}</p><div class="c"><span>знаний <b>${n("knowledge")}</b></span><span>вердиктов <b>${n("verdict")}</b></span><span>ошибок <b>${n("error")}</b></span><span>вопросов <b>${n("question")}</b></span></div><details><summary>Инструкция, версия ${x.version}</summary><pre>${esc(x.instruction)}</pre></details></article>`}).join("")||`<div class="empty">Агентов пока нет</div>`;
     const sum=m.find(q=>q.kind==="report"&&q.agent==="lead");$("agSumC").hidden=!sum;if(sum){$("agSum").innerHTML=para(sum.body);$("agSumD").textContent=new Date(sum.updated_at).toLocaleDateString("ru-RU",{timeZone:"Asia/Tashkent"})}
-    renderTour();renderMem();
+    renderLim();renderPaper();renderTour();renderMem();
+  }
+  function renderLim(){
+    const r=agData.risk;$("limC").hidden=!r;if(!r)return;const c=r.corr||{},N2={"GER40-GOLD":"GER40 и золото","GER40-BRENT":"GER40 и Brent","GOLD-BRENT":"золото и Brent"};
+    $("lim").innerHTML=`<span class="${r.block?"bad":"ok"}">${r.block?"Новых сделок нет: "+esc((r.why||[]).join("; ")):"Новые сделки разрешены"}</span><span>открыто <b>${r.open} из 2</b></span><span>день <b>${fR(+r.dayR)}</b> · стоп −2R</span><span>неделя <b>${fR(+r.weekR)}</b> · стоп −5R</span><span>чистый счёт <b>${r.n} сделок, ${fR(+r.sumR)}</b></span><span>остановка <b>${fR(+r.stopLine)}</b> · доказано <b>${fR(+r.proofLine)}</b></span>${Object.keys(N2).filter(k=>c[k]!=null).map(k=>`<span>${N2[k]} <b>${(+c[k]).toFixed(2).replace("-","−")}</b>${Math.abs(c[k])>=.3?" · вторая сделка вполовину":""}</span>`).join("")}`;
+  }
+  function renderPaper(){
+    const P=agData.paper;$("papC").hidden=!P;if(!P)return;
+    $("papT").innerHTML=`<thead><tr><th>Схема</th><th>На истории</th><th>Сделок</th><th>Сумма R</th><th>Просадка</th><th>Отказ</th><th>Доказан</th><th>Статус</th></tr></thead><tbody>`+Object.entries(P).sort().map(([k,v])=>{const l=agData.p.filter(x=>x.cand===k&&x.r!=null).sort((a,b)=>a.t<b.t?-1:1),n=l.length;let q=0,pk=0,dd=0;l.forEach(x=>{q+=x.r;pk=Math.max(pk,q);dd=Math.max(dd,pk-q)});const rj=v.rejA+v.rejB*n,ac=v.accA+v.rejB*n,st=q<=rj||dd>v.dd?["отказ","loss"]:q>=ac?["доказан","win"]:["копим","live"];return `<tr><td>${esc(v.name)}</td><td>${esc(v.hist)}</td><td>${n}</td><td class="${cls(q)}">${fR(q)}</td><td>${dd.toFixed(1)}R из ${v.dd}</td><td>${fR(rj)}</td><td>${fR(ac)}</td><td><span class="st ${st[1]}">${st[0]}</span></td></tr>`}).join("")+`</tbody>`;
+    const L=agData.p.slice(0,12),D=t=>t?new Date(t).toLocaleString("ru-RU",{timeZone:"Asia/Tashkent",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—",F=x=>x==null?"—":(+x).toLocaleString("ru-RU",{maximumFractionDigits:2});
+    $("papL").innerHTML=L.length?`<thead><tr><th>Вход</th><th>Схема</th><th>Сторона</th><th>Цена</th><th>Стоп</th><th>Цель</th><th>Выход</th><th>Итог</th></tr></thead><tbody>`+L.map(x=>`<tr><td>${D(x.t)}</td><td>${esc((P[x.cand]||{}).name||x.cand)}</td><td>${x.side==="buy"?"покупка":"продажа"}</td><td>${F(x.entry)}</td><td>${F(x.stop)}</td><td>${F(x.target)}</td><td>${x.xt?D(x.xt)+" · "+esc(x.why):"открыта"}</td><td class="${x.r==null?"":cls(x.r)}">${x.r==null?"—":fR(x.r)}</td></tr>`).join("")+`</tbody>`:`<tbody><tr><td>Сделок пока нет: учёт начинается 25.12.2026.</td></tr></tbody>`;
   }
   function renderTour(){
     if(!agTour){$("agtTbl").innerHTML="";$("agtNote").textContent="Рейтинг появится после исследования.";return}
