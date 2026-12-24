@@ -215,6 +215,7 @@ details[open] > summary .car{transform:rotate(90deg)}
 .agm .h{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.agm .h b{overflow-wrap:anywhere;min-width:0}
 .agm p{margin:0;color:var(--ink2);overflow-wrap:anywhere}.agm small{color:var(--muted);font-family:var(--f-num);overflow-wrap:anywhere}
 .vid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:9px 14px;border-top:1px solid var(--line);font-size:12px}.vid a{color:var(--ink);font-weight:600;text-decoration:none;overflow-wrap:anywhere}.vid a:hover{color:var(--accent)}.vid p{margin:0;color:var(--ink2);grid-column:1/-1;overflow-wrap:anywhere}.vid .m{color:var(--muted);grid-column:1/-1;font-size:11px}#vidU{flex:1 1 220px;min-width:0;font:inherit;font-size:13px;padding:8px 10px;border-radius:5px;border:1px solid var(--line);background:var(--raise);color:var(--ink)}
+.gone{border-top:1px solid var(--line);margin-top:10px}.gone summary{cursor:pointer;padding:12px 14px;color:var(--muted);font-size:13px;font-weight:600}
 .opts{display:grid;gap:4px;margin:8px 0 0}.opts div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px;font-size:12px;color:var(--ink2);border-left:2px solid var(--line);padding:2px 0 2px 8px}.opts div.best{border-left-color:var(--accent);color:var(--ink)}.opts b{font-weight:600}.opts i{font-style:normal;color:var(--muted)}
 .lim{display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px 14px;font-size:12px;color:var(--muted)}.lim b{color:var(--ink);font-family:var(--f-num)}.lim .bad{color:var(--sell)}.lim .ok{color:var(--buy)}
 .agsum{padding:12px 14px;display:grid;gap:8px}.agsum p{margin:0;overflow-wrap:anywhere}
@@ -770,21 +771,24 @@ details.res > summary:hover{background:var(--raise)}
   }
 
   function renderRules(){
-    const VT={confirmed:"подтверждено",weak:"не доказано",rejected:"опровергнуто, не применяем"},vc=k=>rules.filter(r=>r.verdict===k).length;
-    $("rules-count").textContent=rules.length?`всего ${rules.length}: подтверждено ${vc("confirmed")} · не доказано ${vc("weak")} · опровергнуто ${vc("rejected")}`:"";
+    const VT={confirmed:"подтверждено",weak:"не доказано",rejected:"убрано, не применяем"},vc=k=>rules.filter(r=>r.verdict===k).length;
+    $("rules-count").textContent=rules.length?`всего ${rules.length}: подтверждено ${vc("confirmed")} · не доказано ${vc("weak")} · убрано ${vc("rejected")}`:"";
     $("ruleForm").hidden=!canEdit;
     if(!rules.length){$("rules").innerHTML=`<div class="empty">Правил пока нет.${canEdit?" Добавь первое сверху.":""}</div>`;return}
     let n=0;
-    $("rules").innerHTML=CATS.concat([...new Set(rules.map(r=>r.category))].filter(c=>!CATS.includes(c))).map(c=>{
-      const l=rules.filter(r=>(r.category||"Вход")===c).sort((a,b)=>(a.verdict==="rejected")-(b.verdict==="rejected")||(a.order??999)-(b.order??999)||String(a.createdAt).localeCompare(String(b.createdAt)));
+    const goneOpen=!!document.querySelector("#rules details.gone[open]")||rules.some(r=>r.verdict==="rejected"&&(r._id===editId||r._id===delId));
+    const listOf=(R,h)=>CATS.concat([...new Set(rules.map(r=>r.category))].filter(c=>!CATS.includes(c))).map(c=>{
+      const l=R.filter(r=>(r.category||"Вход")===c).sort((a,b)=>(a.verdict==="rejected")-(b.verdict==="rejected")||(a.order??999)-(b.order??999)||String(a.createdAt).localeCompare(String(b.createdAt)));
       if(!l.length)return"";
-      return `<h3>${esc(c)}</h3>`+l.map(r=>{n++;
+      return (h?`<h3>${esc(c)}</h3>`:"")+l.map(r=>{n++;
         const isEdit=editId===r._id,isDel=delId===r._id;
         const body=isEdit?`<textarea id="edit-${esc(r._id)}">${esc(r.text)}</textarea><div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-save="${esc(r._id)}">Сохранить</button><button class="btn ghost" data-cancel="1">Отмена</button></div>`
-          :`<p>${esc(r.text)}</p>${r.verdictText?`<p class="why">Проверка на истории: ${esc(r.verdictText)}</p>`:""}${Array.isArray(r.options)?`<div class="opts">${r.options.map(o=>`<div class="${o.best?"best":""}"><b>${esc(o.k)}${o.best?" ✓":""}</b><span>${esc(o.t)} <i>${esc(o.n)}</i></span></div>`).join("")}</div>`:""}<div class="meta">${VT[r.verdict]?`<span class="tag v-${r.verdict}">${VT[r.verdict]}</span>`:""}${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
+          :`<p>${esc(r.text)}</p>${r.verdictText?`<p class="why">Проверка на истории: ${esc(r.verdictText)}</p>`:""}${Array.isArray(r.options)?`<div class="opts">${r.options.map(o=>`<div class="${o.best?"best":""}"><b>${esc(o.k)}${o.best?" ✓":""}</b><span>${esc(o.t)} <i>${esc(o.n)}</i></span></div>`).join("")}</div>`:""}<div class="meta">${VT[r.verdict]?`<span class="tag v-${r.verdict}">${VT[r.verdict]}</span>`:""}${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.decision&&r.verdict!=="rejected"?`<span class="tag">изменено ${esc(String(r.decidedAt||"").slice(5).split("-").reverse().join("."))}</span>`:""}${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
         const acts=!canEdit||isEdit?"":isDel?`<span class="confirm">Удалить?<button class="btn red" data-del-yes="${esc(r._id)}">Да</button><button class="btn ghost" data-cancel="1">Нет</button></span>`:`<span class="acts"><button class="ib" data-edit="${esc(r._id)}" aria-label="Изменить">✎</button><button class="ib del" data-del="${esc(r._id)}" aria-label="Удалить">✕</button></span>`;
         return `<div class="rule${r.verdict==="rejected"?" off":""}"><span class="n">${n}</span><div>${body}</div>${acts}</div>`}).join("");
     }).join("");
+    const act=rules.filter(r=>r.verdict!=="rejected"),gone=rules.filter(r=>r.verdict==="rejected");
+    $("rules").innerHTML=listOf(act,true)+(gone.length?`<details class="gone"${goneOpen?" open":""}><summary>Убранные правила: ${gone.length}</summary>${listOf(gone,false)}</details>`:"");
   }
 
   function renderHeat(){
@@ -1357,7 +1361,7 @@ details.res > summary:hover{background:var(--raise)}
     const iv=rows.map(r=>{const c=chk(r.t);return c&&c.fillT&&c.exitT?[isoT(c.fillT),isoT(c.exitT)]:null}).filter(Boolean);
     let mx=0;iv.forEach(a=>{const c=iv.filter(b=>b[0]<=a[0]&&b[1]>a[0]).length;mx=Math.max(mx,c)});
     const sh=sd?mean/sd*Math.sqrt(252):0,so=dn?mean/dn*Math.sqrt(252):0;
-    $("rkSub").textContent=`${n} торговых дней · 1R ≈ 1% депозита`;
+    $("rkSub").textContent=`${n} торговых дней · 1R = 0.25% депозита`;
     $("rkK").innerHTML=[
       ["Sharpe (год)",sh.toFixed(2),sh>=1?"выше 1 — рабочая":"ниже 1 — слабо",sh>=1?"pos":"neg"],
       ["Sortino (год)",so.toFixed(2),"только минусы",so>=1.5?"pos":""],
