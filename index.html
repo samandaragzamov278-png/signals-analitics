@@ -30,6 +30,7 @@
   const SB_URL="https://fpsgpcshagqhunhdlote.supabase.co";
   const SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZwc2dwY3NoYWdxaHVuaGRsb3RlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3ODg1MDYsImV4cCI6MjExMzM2NDUwNn0.QLs_qrieEMrVViiOmrnqZ8OmVpzO8t_WMAGJsY8N9D0";
   const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
+  window.__sb=sb;
   let ready,readyRes;ready=new Promise(r=>readyRes=r);
   const box=document.getElementById("authBox"),err=document.getElementById("authErr");
   let signup=false;
@@ -84,10 +85,9 @@
 })();
 </script>
 
-
 <title>Журнал сигналов</title>
 <meta name="claude:search" content="Тёмный торговый журнал в стиле TradingView: сигналы по GER40, Brent и золоту с процентами buy/sell, свечной график со сделками (вход, стоп, цели, итог), статистика стратегии с кривой результата и разрезами, правила стратегии и рыночные новости.">
-
+<meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: тёмный терминал в духе TradingView — верхняя панель с вкладками, лента «месяц → день → сигналы», отдельный экран «Стратегия» */
 :root{
@@ -119,6 +119,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 .views button{background:none;border:0;border-bottom:2px solid transparent;padding:0 12px;color:var(--muted);font-weight:600;cursor:pointer;min-height:46px}
 .views button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
 .views button:hover{color:var(--ink)}
+.views{min-width:0;overflow-x:auto;scrollbar-width:none}.views::-webkit-scrollbar{display:none}.views button{flex:none}
 .status{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
 .status b{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
 .status.live b{background:var(--buy)}
@@ -199,6 +200,21 @@ details[open] > summary .car{transform:rotate(90deg)}
 .more .lbl{color:var(--muted);font-size:11px}
 .hidden-note{padding:8px 14px 8px 42px;font-size:12px;color:var(--muted)}
 .empty{padding:36px 16px;text-align:center;color:var(--muted)}
+
+
+/* агенты */
+.agcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.agc{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;display:grid;gap:6px;align-content:start;min-width:0}
+.agc h3{margin:0;font-size:14px}.agc p{margin:0;color:var(--ink2);font-size:12px}
+.agc .c{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}.agc .c b{color:var(--ink);font-family:var(--f-num)}
+.agc details{font-size:12px}.agc summary{cursor:pointer;color:var(--accent)}.agc pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;font:inherit;color:var(--ink2);max-height:320px;overflow:auto}
+.agf{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.agf select{background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:34px;max-width:100%}
+.agt th,.agt td{white-space:nowrap}.agt td:first-child{white-space:normal;min-width:130px}
+.agm{padding:10px 14px;border-bottom:1px solid var(--line);display:grid;gap:4px;min-width:0}.agm:last-child{border-bottom:0}
+.agm .h{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.agm .h b{overflow-wrap:anywhere;min-width:0}
+.agm p{margin:0;color:var(--ink2);overflow-wrap:anywhere}.agm small{color:var(--muted);font-family:var(--f-num);overflow-wrap:anywhere}
+.agsum{padding:12px 14px;display:grid;gap:8px}.agsum p{margin:0;overflow-wrap:anywhere}
 
 /* стратегия */
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
@@ -408,6 +424,7 @@ details.res > summary:hover{background:var(--raise)}
       <button role="tab" id="tab-stats" aria-selected="false" data-view="stats">Статистика</button>
       <button role="tab" id="tab-forecast" aria-selected="false" data-view="forecast">Прогноз</button>
       <button role="tab" id="tab-strategy" aria-selected="false" data-view="strategy">Стратегия</button>
+      <button role="tab" id="tab-agents" aria-selected="false" data-view="agents">Агенты</button>
     </nav>
     <div class="status" id="status"><b></b>загрузка…</div>
   </div>
@@ -511,7 +528,7 @@ details.res > summary:hover{background:var(--raise)}
     <button class="sym ch-sym" data-c="BRENT" aria-pressed="false"><span class="ico BRENT">BR</span>Brent</button>
     <button class="sym ch-sym" data-c="GOLD" aria-pressed="false"><span class="ico GOLD">AU</span>Золото</button>
     <span class="tf" role="group" aria-label="Таймфрейм">
-      <button data-tf="5min" aria-pressed="false">5м</button><button data-tf="15min" aria-pressed="true">15м</button><button data-tf="1h" aria-pressed="false">1ч</button>
+      <button data-tf="5min" aria-pressed="false">5м</button><button data-tf="15min" aria-pressed="true">15м</button><button data-tf="1h" aria-pressed="false">1ч</button><button data-tf="4h" aria-pressed="false">4ч</button><button data-tf="1day" aria-pressed="false">1д</button>
     </span>
     <button class="ib" id="chRefresh" aria-label="Обновить свечи" style="margin-left:auto">↻ обновить</button>
   </div>
@@ -555,6 +572,28 @@ details.res > summary:hover{background:var(--raise)}
     <div id="ptBody" class="mg"></div>
   </section>
   <p class="foot">Прогноз — это вероятность по нашей истории, а не обещание. После каждой сессии прогноз сверяется с фактом. Сценарии, а не финансовая рекомендация.</p>
+</main>
+
+<main class="wrap" id="view-agents" hidden>
+  <div class="agcards" id="agCards"><div class="empty">Загружаю агентов…</div></div>
+  <section class="card" id="agSumC" hidden aria-labelledby="ags-h"><header><h2 id="ags-h">Сводный вывод</h2><span class="muted" id="agSumD" style="font-size:11px"></span></header><div class="agsum" id="agSum"></div></section>
+  <section class="card" aria-labelledby="agt-h">
+    <header><h2 id="agt-h">Рейтинг инструментов на истории</h2><span class="muted" id="agtSub" style="font-size:11px"></span></header>
+    <div class="agf"><select id="agtInst" aria-label="Рынок"><option value="">Все рынки</option><option value="GOLD">Золото</option><option value="GER40">GER40</option><option value="BRENT">Brent</option></select>
+      <select id="agtTf" aria-label="Таймфрейм"><option value="">Все ТФ</option><option>15m</option><option>1h</option><option>4h</option></select>
+      <select id="agtFam" aria-label="Группа"><option value="">Все группы</option></select>
+      <select id="agtSort" aria-label="Сортировка"><option value="avgR">по среднему R</option><option value="win">по проценту</option><option value="n">по числу сделок</option><option value="sumR">по сумме R</option></select></div>
+    <div class="scroll"><table class="sch agt" id="agtTbl"></table></div>
+    <p class="note2" id="agtNote"></p>
+  </section>
+  <section class="card" aria-labelledby="agm-h">
+    <header><h2 id="agm-h">Память агентов</h2><span class="muted" id="agmSub" style="font-size:11px"></span></header>
+    <div class="agf"><select id="agmA" aria-label="Агент"><option value="">Все агенты</option></select>
+      <select id="agmK" aria-label="Тип записи"><option value="">Все записи</option><option value="verdict">Вердикты по правилам</option><option value="knowledge">Знания</option><option value="error">Ошибки</option><option value="question">Вопросы</option><option value="accuracy">Счёт точности</option></select>
+      <select id="agmI" aria-label="Рынок"><option value="">Все рынки</option><option value="GOLD">Золото</option><option value="GER40">GER40</option><option value="BRENT">Brent</option></select></div>
+    <div id="agmList"></div>
+  </section>
+  <p class="foot">Агенты «учатся» через эту память: перед каждым запуском читают её, после запуска дописывают. Сценарии, а не финансовая рекомендация.</p>
 </main>
 
 <main class="wrap" id="view-stats" hidden>
@@ -740,14 +779,15 @@ details.res > summary:hover{background:var(--raise)}
   $("feed").addEventListener("click",e=>{if(e.target.closest(".more"))return;const s=e.target.closest(".sig");if(s)toggleSig(s)});
   $("feed").addEventListener("keydown",e=>{const s=e.target.closest(".sig");if(s&&(e.key==="Enter"||e.key===" ")){e.preventDefault();toggleSig(s)}});
 
-  const VIEWS=["signals","market","chart","stats","forecast","strategy"];
+  const VIEWS=["signals","market","chart","stats","forecast","strategy","agents"];
   function show(view){
     if(!VIEWS.includes(view))view="signals";
-    VIEWS.forEach(v=>{$("view-"+v).hidden=v!==view;$("tab-"+v).setAttribute("aria-selected",String(v===view))});
+    VIEWS.forEach(v=>{$("view-"+v).hidden=v!==view;$("tab-"+v).setAttribute("aria-selected",String(v===view))});{const b=$("tab-"+view),n=b.parentElement;if(n.scrollWidth>n.clientWidth)n.scrollLeft=b.offsetLeft-n.offsetLeft-(n.clientWidth-b.offsetWidth)/2}
     if(view==="market")openMarket();
     if(view==="chart")openChart();
     if(view==="stats")renderStats();
     if(view==="forecast")renderForecast();
+    if(view==="agents")loadAgents();
   }
   const hashView=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:"signals"};
   document.querySelectorAll(".views button").forEach(b=>b.addEventListener("click",()=>{const v=b.dataset.view;try{history.replaceState(null,"","#"+v)}catch(e){}show(v)}));
@@ -975,7 +1015,7 @@ details.res > summary:hover{background:var(--raise)}
   let feedCfg={};
   const feed=i=>({...FEED[i],...(feedCfg[i]||{})});
   const TK=5*3600;
-  const TFS={"5min":300,"15min":900,"1h":3600};
+  const TFS={"5min":300,"15min":900,"1h":3600,"4h":14400,"1day":86400},TFN={"5min":"5м","15min":"15м","1h":"1ч","4h":"4ч","1day":"1д"};
   let chInst="GER40",chTf="15min",chPick="exec",chSel=null,chart=null,cSeries=null,pLines=[],bars=[],chBusy=0,mcpNs;
   const candleCache={};
   const dtfC={};
@@ -1003,7 +1043,7 @@ details.res > summary:hover{background:var(--raise)}
     if(!force&&candleCache[key])return candleCache[key];
     if(mcpNs===undefined)mcpNs=(await window.claude?.use("mcp"))||null;
     if(!mcpNs)throw {code:"no_mcp"};
-    const mins={"5min":5,"15min":15,"1h":60}[chTf],days={"5min":21,"15min":70,"1h":240}[chTf];
+    const mins={"5min":5,"15min":15,"1h":60,"4h":240,"1day":1440}[chTf],days={"5min":21,"15min":70,"1h":240,"4h":760,"1day":760}[chTf];
     const inst=["GER40","GOLD","BRENT"].includes(chInst)?chInst:"GER40";
     const r=await mcpNs.callTool("Supabase","execute_sql",{project_id:SB_PROJECT,query:`select public.candles_json('${inst}',${mins},now()-interval '${days} days') as j`},{cache:{staleTime:4*60e3,gcTime:6*3600e3,refresh:!!force}});
     const text=payloadText(r);
@@ -1115,9 +1155,9 @@ details.res > summary:hover{background:var(--raise)}
     if(!chart||!bars.length||!t)return;
     const c=chk(t);const s=sigT(t)??(c&&isoT(c.fillT));if(s==null)return;
     const e=c&&c.exitT?isoT(c.exitT):s+10*3600;
-    const span=Math.max(e-s,3*3600);
+    const span=Math.max(e-s,3*3600,TFS[chTf]*30);
     let from=s-span*0.6,to=e+span*0.4;
-    if(to<bars[0].time||from>bars[bars.length-1].time){chMsg("Эта сделка вне загруженной истории — переключи на 1ч.");return}
+    if(to<bars[0].time||from>bars[bars.length-1].time){chMsg("Эта сделка вне загруженной истории — переключи на 4ч или 1д.");return}
     chMsg("");
     try{chart.timeScale().setVisibleRange({from:Math.max(from,bars[0].time),to:Math.min(to,bars[bars.length-1].time+TFS[chTf]*6)})}catch(err){}
   }
@@ -1142,7 +1182,7 @@ details.res > summary:hover{background:var(--raise)}
   }
   async function openChart(force){
     const F=feed(chInst);
-    $("ch-h").textContent=NAME[chInst]+" · "+({"5min":"5м","15min":"15м","1h":"1ч"})[chTf];
+    $("ch-h").textContent=NAME[chInst]+" · "+TFN[chTf];
     document.querySelectorAll(".ch-sym").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.c===chInst)));
     document.querySelectorAll(".tf button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.tf===chTf)));
     renderTList();renderDet();
@@ -1156,7 +1196,7 @@ details.res > summary:hover{background:var(--raise)}
       $("chUpd").textContent=F.name+" · "+new Date(d.at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Tashkent"});
       chMsg("");drawOverlays();
       const t=trades.find(x=>x._id===chSel&&x.instrument===chInst);
-      if(t)focusTrade(t);else{const to=bars[bars.length-1].time;chart.timeScale().setVisibleRange({from:to-({"5min":1,"15min":3,"1h":10})[chTf]*86400,to:to+TFS[chTf]*6})}
+      if(t)focusTrade(t);else{const to=bars[bars.length-1].time;chart.timeScale().setVisibleRange({from:to-({"5min":1,"15min":3,"1h":10,"4h":45,"1day":240})[chTf]*86400,to:to+TFS[chTf]*6})}
     }catch(e){
       if(my!==chBusy)return;
       bars=[];if(cSeries)cSeries.setData([]);drawPos();
@@ -1234,21 +1274,23 @@ details.res > summary:hover{background:var(--raise)}
       mo:group(rows,r=>{const d=String(r.t.date);return MONTHS[+d.slice(5,7)-1]+" "+d.slice(0,4)}),
       conf:group(rows,conf,["меньше 50%","50–54%","55–59%","60% и выше"]),
       rule:group(rows,rul).sort((a,b)=>a.a.s-b.a.s),
+      tool:group(rows,r=>r.t.tools&&r.t.tools.length?r.t.tools:null).sort((a,b)=>b.a.n-a.a.n),
+      pair:group(rows,r=>{const x=[...new Set(r.t.tools||[])].sort();const o=[];for(let i=0;i<x.length;i++)for(let j=i+1;j<x.length;j++)o.push(x[i]+" + "+x[j]);return o.length?o:null}).filter(x=>x.a.n>=3).sort((a,b)=>b.a.s-a.a.s),
       out:group(rows,r=>OUT[r.out]||ST[r.out]?.[0]||r.out,["TP2","TP1 + б/у","TP1 + закрыта","закрыта по времени","закрыта","стоп"])
     };
     // отменённые: что было бы
     const canc=base.filter(t=>t.status==="cancelled"&&filledC(t)).map(t=>({t,R:chk(t).R}));
     const ca=agg(canc);
     $("breaks").innerHTML=
-      bars2("По инструментам",G.inst)+bars2("Основная или запасная",G.kind)+
-      bars2("Тип входа",G.ot)+bars2("Покупки и продажи",G.side)+
+      bars2("По рынкам",G.inst)+bars2("Основная или запасная",G.kind)+
+      bars2("Инструменты анализа",G.tool.slice(0,14),"старые сделки размечены по тексту")+bars2("Связки инструментов",G.pair.slice(0,10),"от 3 сделок")+bars2("Тип входа",G.ot)+bars2("Покупки и продажи",G.side)+
       bars2("Час входа (Ташкент)",G.hr)+bars2("День недели",G.wd)+
       bars2("Уверенность прогноза",G.conf,"% за сторону сделки")+bars2("Месяц",G.mo)+
       bars2("Правила в условии сделки",G.rule.slice(0,12),"сделки, где правило упомянуто")+bars2("Чем закончились",G.out)+
       (canc.length?`<section class="card"><header><h2>Отменённые: если бы не отменили</h2></header><div class="brs"><div class="br"><span class="nm">исполнились бы</span><span class="tr"><em></em><i style="${ca.s>=0?`left:50%;width:${Math.min(50,Math.abs(ca.s)/Math.max(1,Math.abs(ca.s))*50)}%;background:var(--buy)`:`right:50%;width:50%;background:var(--sell)`}"></i></span><span class="vl"><b class="${cls(ca.s)}">${fR(ca.s)}</b> <small>${Math.round(ca.wr*100)}% · ${ca.n}</small></span></div></div><p class="note2">${ca.s<0?"Отмены сберегли ":"Отмены стоили "}${Math.abs(ca.s).toFixed(2)}R: столько дали бы отменённые сигналы, исполнившиеся по свечам.</p></section>`:"");
     // дыры
-    const DIM={inst:"",kind:"",side:"",ot:"вход ",hr:"время ",wd:"",mo:"",conf:"уверенность ",rule:"правило "};
-    const cand2=[];Object.entries(G).forEach(([d,l])=>{if(d==="out")return;l.forEach(x=>{if(x.a.n>=3)cand2.push({d,k:x.k,a:x.a})})});
+    const DIM={inst:"",kind:"",side:"",ot:"вход ",hr:"время ",wd:"",mo:"",conf:"уверенность ",rule:"правило ",tool:"инструмент ",pair:"связка "};
+    const cand2=[];Object.entries(G).forEach(([d,l])=>{if(d==="out"||d==="pair")return;l.forEach(x=>{if(x.a.n>=3)cand2.push({d,k:x.k,a:x.a})})});
     const bad=cand2.filter(x=>x.a.s<0).sort((a,b)=>a.a.s-b.a.s).slice(0,5),good=cand2.filter(x=>x.a.s>0).sort((a,b)=>b.a.s-a.a.s).slice(0,3);
     const line=(x,g)=>`<div class="hole${g?" good":""}">${esc(DIM[x.d]+x.k)}: <b class="${cls(x.a.s)}">${fR(x.a.s)}</b> за ${x.a.n} сдел., винрейт ${Math.round(x.a.wr*100)}% — ${g?"держим":"под вопросом, разобрать"}</div>`;
     $("holes").innerHTML=rows.length<3?`<div class="muted">Мало сделок для выводов.</div>`:(bad.length?bad.map(x=>line(x,false)).join(""):`<div class="muted">Убыточных групп от 3 сделок нет.</div>`)+good.map(x=>line(x,true)).join("")+(only&&checked<cand?`<div class="muted" style="font-size:11px">Пока проверено ${checked} из ${cand} сигналов. GER40 и Brent добавятся после подключения тарифа Twelve Data с ними.</div>`:"");
@@ -1370,6 +1412,48 @@ details.res > summary:hover{background:var(--raise)}
   function onTrades(){renderStats();if(!$("view-forecast").hidden)renderForecast();if(!$("view-chart").hidden){renderTList();renderDet();drawOverlays()}}
 
   renderHeat();renderFeed();renderPerf();renderRules();renderStats();
+
+  /* ---------- агенты ---------- */
+  let agData=null,agBusy=false,agTour=null;
+  const AGS={confirmed:["подтверждено","win"],weak:["слабое","live"],rejected:["опровергнуто","loss"],insufficient:["мало данных",""],active:["",""],open:["открыт","live"]};
+  const AGK={knowledge:"знание",error:"ошибка",question:"вопрос",verdict:"вердикт",accuracy:"точность",hypothesis:"гипотеза",report:"отчёт"};
+  const INM={GER40:"GER40",GOLD:"Золото",BRENT:"Brent",ALL:"все рынки"};
+  async function loadAgents(){
+    if(agData||agBusy)return;agBusy=true;
+    try{
+      await window.claude?.use?.("db");const sb=window.__sb;if(!sb)throw new Error("Память агентов доступна только на сайте.");
+      const [a,m,t]=await Promise.all([sb.from("agents").select("id,name,role,instruction,version,updated_at").order("id"),sb.from("agent_memory").select("*").order("updated_at",{ascending:false}).limit(1000),sb.from("journal").select("id,data").eq("coll","config").in("id",["tournament"])]);
+      if(a.error||m.error)throw new Error((a.error||m.error).message);
+      agData={a:a.data||[],m:m.data||[]};agTour=(t.data||[]).find(x=>x.id==="tournament")?.data||null;
+      $("agmA").innerHTML=`<option value="">Все агенты</option>`+agData.a.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+      if(agTour)$("agtFam").innerHTML=`<option value="">Все группы</option>`+[...new Set(agTour.rows.map(r=>r.fam))].map(x=>`<option>${esc(x)}</option>`).join("");
+      renderAgents();
+    }catch(e){$("agCards").innerHTML=`<div class="empty">Не удалось загрузить: ${esc(e.message||e)}</div>`}
+    agBusy=false;
+  }
+  const para=t=>String(t||"").split(/\n+/).filter(Boolean).map(x=>`<p>${esc(x)}</p>`).join("");
+  function renderAgents(){
+    if(!agData)return;const {a,m}=agData;
+    $("agCards").innerHTML=a.map(x=>{const l=m.filter(q=>q.agent===x.id),n=k=>l.filter(q=>q.kind===k).length;return `<article class="agc"><h3>${esc(x.name)}</h3><p>${esc(x.role)}</p><div class="c"><span>знаний <b>${n("knowledge")}</b></span><span>вердиктов <b>${n("verdict")}</b></span><span>ошибок <b>${n("error")}</b></span><span>вопросов <b>${n("question")}</b></span></div><details><summary>Инструкция, версия ${x.version}</summary><pre>${esc(x.instruction)}</pre></details></article>`}).join("")||`<div class="empty">Агентов пока нет</div>`;
+    const sum=m.find(q=>q.kind==="report"&&q.agent==="lead");$("agSumC").hidden=!sum;if(sum){$("agSum").innerHTML=para(sum.body);$("agSumD").textContent=new Date(sum.updated_at).toLocaleDateString("ru-RU",{timeZone:"Asia/Tashkent"})}
+    renderTour();renderMem();
+  }
+  function renderTour(){
+    if(!agTour){$("agtTbl").innerHTML="";$("agtNote").textContent="Рейтинг появится после исследования.";return}
+    const I=$("agtInst").value,F=$("agtTf").value,G=$("agtFam").value,S=$("agtSort").value;
+    const l=agTour.rows.filter(r=>(!I||r.inst===I)&&(!F||r.tf===F)&&(!G||r.fam===G)).sort((a,b)=>(b[S]??-9)-(a[S]??-9)).slice(0,60);
+    $("agtSub").textContent=agTour.sub||"";$("agtNote").textContent=agTour.note||"";
+    $("agtTbl").innerHTML=`<thead><tr><th>Инструмент</th><th>Рынок</th><th>ТФ</th><th>RR</th><th>Сделок</th><th>Успех</th><th>Средний R</th><th>Сумма R</th><th>PF</th><th>Просадка</th><th>Лет в плюс</th><th>Статус</th></tr></thead><tbody>`+l.map(r=>{const st=AGS[r.st]||["не прошёл",""];return `<tr><td>${esc(r.tool)}<div class="muted" style="font-size:11px">${esc(r.fam)}</div></td><td>${esc(INM[r.inst]||r.inst)}</td><td>${esc(r.tf)}</td><td>${r.rr}</td><td>${Number(r.n).toLocaleString("ru-RU")}</td><td>${Math.round(r.win*100)}%</td><td class="${cls(r.avgR)}">${(r.avgR>0?"+":"")+Number(r.avgR).toFixed(3)}</td><td class="${cls(r.sumR)}">${Math.round(r.sumR)}</td><td>${Number(r.pf).toFixed(2)}</td><td>${Math.round(r.mdd)}R</td><td>${Math.round((r.yrs_pos||0)*100)}%</td><td><span class="st ${st[1]}">${esc(st[0])}</span></td></tr>`}).join("")+`</tbody>`;
+  }
+  function renderMem(){
+    const A=$("agmA").value,K=$("agmK").value,I=$("agmI").value;
+    const nm=Object.fromEntries(agData.a.map(x=>[x.id,x.name]));
+    const l=agData.m.filter(q=>q.kind!=="report"&&(!A||q.agent===A)&&(!K||q.kind===K)&&(!I||q.inst===I||q.inst==="ALL"));
+    $("agmSub").textContent=`${l.length} записей`;
+    $("agmList").innerHTML=l.slice(0,120).map(q=>{const s=AGS[q.status]||[q.status,""],t=q.stats||{};const nums=[t.n!=null?`сделок/случаев ${t.n}`:"",t.years?`годы ${t.years}`:"",t.win!=null?`успех ${typeof t.win==="number"?Math.round(t.win*(t.win<=1?100:1))+"%":t.win}`:"",t.avgR!=null?`средний R ${t.avgR}`:"",t.t!=null?`t ${t.t}`:""].filter(Boolean).join(" · ");return `<div class="agm"><div class="h"><b>${esc(q.title)}</b>${s[0]?`<span class="st ${s[1]}">${esc(s[0])}</span>`:""}<span class="muted" style="font-size:11px">${esc(nm[q.agent]||q.agent)} · ${esc(AGK[q.kind]||q.kind)} · ${esc(INM[q.inst]||q.inst)}</span></div>${q.body?`<p>${esc(q.body)}</p>`:""}${nums?`<small>${esc(nums)}</small>`:""}</div>`}).join("")||`<div class="empty">Нет записей</div>`;
+  }
+  ["agtInst","agtTf","agtFam","agtSort"].forEach(i=>$(i).addEventListener("change",renderTour));
+  ["agmA","agmK","agmI"].forEach(i=>$(i).addEventListener("change",renderMem));
   show(hashView());
 
   (async()=>{
