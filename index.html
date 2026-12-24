@@ -299,6 +299,11 @@ details.res > summary:hover{background:var(--raise)}
 .nmeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
 .imp{font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px}
 .imp.up{background:var(--buy-soft);color:var(--buy)}.imp.down{background:var(--sell-soft);color:var(--sell)}.imp.neutral{background:var(--raise);color:var(--muted)}
+.tag.v-confirmed{background:var(--buy-soft,rgba(38,166,154,.14));color:var(--buy)}
+.tag.v-weak{background:var(--raise);color:var(--ink2)}
+.tag.v-rejected{background:var(--sell-soft);color:var(--sell)}
+.rule.off p{color:var(--muted)}
+.rule .why{margin:4px 0 0;font-size:12px;color:var(--ink2)}
 .tag.hot{background:var(--sell-soft);color:var(--sell)}
 .cday{padding:8px 14px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-top:1px solid var(--line)}
 .cday:first-child{border-top:0}
@@ -501,13 +506,13 @@ details.res > summary:hover{background:var(--raise)}
       <details class="res">
         <summary><span class="car"></span>Факты из истории</summary>
         <ul class="facts">
-          <li>GER40: дневной диапазон на IC вырос с 177 п. (2023) до 388 п. (2026), первые 30 минут ≈95 п.</li>
-          <li>GER40: гэп до 25 п. закрывается в 91% дней, больше 150 п. — в 27%. Вход против гэпа ≈0 после спреда.</li>
-          <li>GER40: прокол вчерашнего хая/лоя и пробой первого получаса без доп. причины — около нуля (929 дней).</li>
-          <li>GER40: после −20% от годового хая через 3 мес. рост в 74%; после нового рекорда — +0.6%.</li>
-          <li>2026: DAX и Brent в противофазе (корреляция −0.57), золото с DAX в одну сторону (+0.34).</li>
-          <li>Brent: выход RSI D1 вверх из зоны ниже 30 — рост через 5 дней в 79%.</li>
-          <li>Золото: при RSI D1 ниже 30 — рост через 5 дней в 65%; основное движение 18:00–21:00.</li>
+          <li>GER40: гэп меньше 0.1% закрывается в тот же день в 93% случаев, больше 0.6% — в 30%, с 2024 года — в 22% (4 058 дней, 2010–2026). Вход против гэпа после спреда около нуля.</li>
+          <li>GER40: прокол вчерашнего хая или лоя и пробой первого получаса без дополнительной причины — около нуля.</li>
+          <li>DAX с 1988 года: после падения на 20% от хая рост через 3 месяца в 65% случаев. Это столько же, сколько в любой другой день, раньше здесь стояло 74%.</li>
+          <li>Золото с 2000 года: дневной RSI ниже 30 — рост через 5 дней в 55–57%, в любой другой день 55%. Перевеса нет, раньше здесь стояло 65%.</li>
+          <li>Brent с 2007 года: выход дневного RSI вверх из зоны ниже 30 — рост через 5 дней в 64% против 53% обычных. Всего 59 случаев, не доказано. Раньше здесь стояло 79%.</li>
+          <li>Связь DAX и Brent в 2026 году необычная: −0.59, а в 2011–2025 она почти всегда была от 0 до +0.5. Опираться на неё как на правило нельзя.</li>
+          <li>Золото: основное движение 18:00–21:00 Ташкента зимой.</li>
         </ul>
       </details>
       <details class="res">
@@ -743,19 +748,20 @@ details.res > summary:hover{background:var(--raise)}
   }
 
   function renderRules(){
-    $("rules-count").textContent=rules.length?`всего: ${rules.length}`:"";
+    const VT={confirmed:"подтверждено",weak:"не доказано",rejected:"опровергнуто, не применяем"},vc=k=>rules.filter(r=>r.verdict===k).length;
+    $("rules-count").textContent=rules.length?`всего ${rules.length}: подтверждено ${vc("confirmed")} · не доказано ${vc("weak")} · опровергнуто ${vc("rejected")}`:"";
     $("ruleForm").hidden=!canEdit;
     if(!rules.length){$("rules").innerHTML=`<div class="empty">Правил пока нет.${canEdit?" Добавь первое сверху.":""}</div>`;return}
     let n=0;
     $("rules").innerHTML=CATS.concat([...new Set(rules.map(r=>r.category))].filter(c=>!CATS.includes(c))).map(c=>{
-      const l=rules.filter(r=>(r.category||"Вход")===c).sort((a,b)=>(a.order??999)-(b.order??999)||String(a.createdAt).localeCompare(String(b.createdAt)));
+      const l=rules.filter(r=>(r.category||"Вход")===c).sort((a,b)=>(a.verdict==="rejected")-(b.verdict==="rejected")||(a.order??999)-(b.order??999)||String(a.createdAt).localeCompare(String(b.createdAt)));
       if(!l.length)return"";
       return `<h3>${esc(c)}</h3>`+l.map(r=>{n++;
         const isEdit=editId===r._id,isDel=delId===r._id;
         const body=isEdit?`<textarea id="edit-${esc(r._id)}">${esc(r.text)}</textarea><div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-save="${esc(r._id)}">Сохранить</button><button class="btn ghost" data-cancel="1">Отмена</button></div>`
-          :`<p>${esc(r.text)}</p><div class="meta">${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
+          :`<p>${esc(r.text)}</p>${r.verdictText?`<p class="why">Проверка на истории: ${esc(r.verdictText)}</p>`:""}<div class="meta">${VT[r.verdict]?`<span class="tag v-${r.verdict}">${VT[r.verdict]}</span>`:""}${r.instrument&&r.instrument!=="ALL"?`<span class="tag inst">${esc(NAME[r.instrument]||r.instrument)}</span>`:""}<span class="tag ${r.source==="Самандар"?"me":""}">${esc(r.source||"Claude")}</span>${r.createdAt?`<span class="tag">${esc(String(r.createdAt).slice(0,10).split("-").reverse().join("."))}</span>`:""}${r.evidence?`<span class="tag">${esc(r.evidence)}</span>`:""}</div>`;
         const acts=!canEdit||isEdit?"":isDel?`<span class="confirm">Удалить?<button class="btn red" data-del-yes="${esc(r._id)}">Да</button><button class="btn ghost" data-cancel="1">Нет</button></span>`:`<span class="acts"><button class="ib" data-edit="${esc(r._id)}" aria-label="Изменить">✎</button><button class="ib del" data-del="${esc(r._id)}" aria-label="Удалить">✕</button></span>`;
-        return `<div class="rule"><span class="n">${n}</span><div>${body}</div>${acts}</div>`}).join("");
+        return `<div class="rule${r.verdict==="rejected"?" off":""}"><span class="n">${n}</span><div>${body}</div>${acts}</div>`}).join("");
     }).join("");
   }
 
