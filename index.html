@@ -366,6 +366,11 @@ details.res > summary:hover{background:var(--raise)}
 .hole{border-left:3px solid var(--sell);background:var(--sell-soft);padding:8px 10px;border-radius:0 4px 4px 0;font-size:12px}
 .hole.good{border-left-color:var(--buy);background:var(--buy-soft)}
 .hole b{font-family:var(--f-num)}
+.rk{border:0;border-radius:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.dist{display:grid;gap:4px;font-size:11px}
+.dist .dr{display:grid;grid-template-columns:5.5em minmax(0,1fr) 2em;gap:8px;align-items:center}
+.dist .dr i{display:block;height:12px;border-radius:2px}
+.dist .dr span:first-child{color:var(--muted);font-family:var(--f-num)}
 .note2{font-size:11px;color:var(--muted);padding:0 14px 12px}
 @media (max-width:860px){
   .grid2{grid-template-columns:minmax(0,1fr)}
@@ -564,6 +569,15 @@ details.res > summary:hover{background:var(--raise)}
   <section class="card" aria-labelledby="eq-h">
     <header><h2 id="eq-h">Кривая результата</h2><span class="muted" id="eqSub" style="font-size:11px"></span></header>
     <svg class="eq" id="eq" role="img" aria-label="Накопленный результат в R"></svg>
+  </section>
+  <section class="card" aria-labelledby="rk-h">
+    <header><h2 id="rk-h">Риск</h2><span class="muted" id="rkSub" style="font-size:11px"></span></header>
+    <div class="kpis rk" id="rkK"></div>
+    <div class="grid2" style="padding:12px 14px">
+      <div><div class="muted" style="font-size:11px;margin-bottom:6px">Просадка от пика, R</div><svg class="eq" id="dd" style="height:140px" role="img" aria-label="Просадка"></svg></div>
+      <div><div class="muted" style="font-size:11px;margin-bottom:6px">Распределение дней по результату</div><div id="dist" class="dist"></div></div>
+    </div>
+    <p class="note2" id="rkNote"></p>
   </section>
   <section class="card" aria-labelledby="ho-h">
     <header><h2 id="ho-h">Дыры и сильные стороны</h2></header>
@@ -1205,6 +1219,7 @@ details.res > summary:hover{background:var(--raise)}
     ].map(([k,v,s,c])=>`<div class="kpi"><span>${k}</span><b class="${c||""}">${v}</b><small>${esc(s)}</small></div>`).join("");
     $("eqSub").textContent=A.n?`${A.n} сделок · ${fR(A.s)}`:"";
     drawEq(pts,rows);
+    renderRisk(rows);
     // разрезы
     const hr=r=>{const ts=r.ts;if(ts==null)return null;const h=new Date(ts*1000).getUTCHours();return h<12?"до 12:00":h<14?"12:00–14:00":h<18?"14:00–18:00":h<21?"18:00–21:00":"после 21:00"};
     const conf=r=>{const t=r.t;const p=t.side==="buy"?t.buyPct:t.sellPct;if(p==null)return null;return p<50?"меньше 50%":p<55?"50–54%":p<60?"55–59%":"60% и выше"};
@@ -1258,6 +1273,46 @@ details.res > summary:hover{background:var(--raise)}
       `<text x="${p.l}" y="${H-6}" fill="#787b86" font-size="11">${esc(d0?d0.split("-").reverse().join("."):"")}</text><text x="${W-p.r}" y="${H-6}" fill="#787b86" font-size="11" text-anchor="end">${esc(d1?d1.split("-").reverse().join("."):"")}</text>`;
   }
   const eqRO=new ResizeObserver(()=>paintEq());eqRO.observe($("eq"));
+  let ddData=null;
+  function renderRisk(rows){
+    const dm=new Map();rows.forEach(r=>{if(r.ts==null)return;const d=new Date(r.ts*1000).toISOString().slice(0,10);dm.set(d,(dm.get(d)||0)+r.R)});
+    const days=[...dm.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(x=>x[1]);
+    const n=days.length;
+    if(n<5){$("rkK").innerHTML="";$("rkSub").textContent="";$("rkNote").textContent="Нужно хотя бы 5 торговых дней.";$("dist").innerHTML="";ddData=null;paintDD();return}
+    const mean=days.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(days.reduce((a,b)=>a+(b-mean)**2,0)/n),dn=Math.sqrt(days.reduce((a,b)=>a+Math.min(b,0)**2,0)/n);
+    const sorted=days.slice().sort((a,b)=>a-b),k=Math.max(1,Math.round(n*.05));
+    const varI=Math.floor(n*.05),VaR=sorted[varI],ES=sorted.slice(0,k).reduce((a,b)=>a+b,0)/k;
+    let cum=0,pk=0,mdd=0,cur=0;const dd=[];rows.forEach(r=>{cum+=r.R;pk=Math.max(pk,cum);dd.push(cum-pk);mdd=Math.max(mdd,pk-cum)});cur=pk-cum;
+    // max simultaneous
+    const iv=rows.map(r=>{const c=chk(r.t);return c&&c.fillT&&c.exitT?[isoT(c.fillT),isoT(c.exitT)]:null}).filter(Boolean);
+    let mx=0;iv.forEach(a=>{const c=iv.filter(b=>b[0]<=a[0]&&b[1]>a[0]).length;mx=Math.max(mx,c)});
+    const sh=sd?mean/sd*Math.sqrt(252):0,so=dn?mean/dn*Math.sqrt(252):0;
+    $("rkSub").textContent=`${n} торговых дней · 1R ≈ 1% депозита`;
+    $("rkK").innerHTML=[
+      ["Sharpe (год)",sh.toFixed(2),sh>=1?"выше 1 — рабочая":"ниже 1 — слабо",sh>=1?"pos":"neg"],
+      ["Sortino (год)",so.toFixed(2),"только минусы",so>=1.5?"pos":""],
+      ["Макс. просадка",fR(-mdd),"по сделкам от пика","neg"],
+      ["Сейчас от пика",fR(-cur),cur>0?"идёт просадка":"на максимуме",cur>0?"neg":"pos"],
+      ["VaR 95% (день)",fR(VaR),"19 дней из 20 лучше","neg"],
+      ["ES 95% (день)",fR(ES),"средний худший день","neg"],
+      ["Худший / лучший день",fR(sorted[0])+" / "+fR(sorted[n-1]),"за всё время",""],
+      ["Открыто одновременно",String(mx),"максимум позиций",mx>2?"neg":""]
+    ].map(([a,b,c,d])=>`<div class="kpi"><span>${a}</span><b class="${d}">${b}</b><small>${esc(c)}</small></div>`).join("");
+    const bins=[[-99,-2,"≤ −2R"],[-2,-1,"−2…−1R"],[-1,0,"−1…0R"],[0,1,"0…+1R"],[1,2,"+1…+2R"],[2,99,"≥ +2R"]];
+    const cnt=bins.map(b=>days.filter(x=>b[0]===0?x>=0&&x<b[1]:x>b[0]&&x<=b[1]).length),mc=Math.max(1,...cnt);
+    $("dist").innerHTML=bins.map((b,i)=>`<div class="dr"><span>${b[2]}</span><i style="width:${cnt[i]/mc*100}%;background:${b[1]<=0?"var(--sell)":"var(--buy)"}"></i><span>${cnt[i]}</span></div>`).join("");
+    $("rkNote").textContent=n<60?`Мало данных (${n} дней): Sharpe и Sortino станут надёжными примерно после 60 дней. Правило из истории: не больше 2 позиций одновременно.`:"Правило из истории: не больше 2 позиций одновременно.";
+    ddData=dd;paintDD();
+  }
+  function paintDD(){
+    const svg=$("dd");if(!svg)return;const W=svg.clientWidth||400,H=140,p={l:40,r:8,t:8,b:8};
+    if(!ddData||!ddData.length){svg.innerHTML="";return}
+    const v=[0,...ddData],mn=Math.min(...v,-1);
+    const x=i=>p.l+(W-p.l-p.r)*i/(v.length-1||1),y=val=>p.t+(H-p.t-p.b)*(val/mn);
+    const path=v.map((val,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(val).toFixed(1)).join("");
+    svg.innerHTML=`<line x1="${p.l}" x2="${W-p.r}" y1="${y(0)}" y2="${y(0)}" stroke="#434651"/><text x="${p.l-6}" y="${y(0)+4}" fill="#787b86" font-size="11" text-anchor="end">0</text><text x="${p.l-6}" y="${y(mn)}" fill="#787b86" font-size="11" text-anchor="end">${esc(fR(mn))}</text><path d="${path}L${x(v.length-1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="rgba(242,54,69,.25)"/><path d="${path}" fill="none" stroke="#f23645" stroke-width="1.5"/>`;
+  }
+  const ddRO=new ResizeObserver(()=>paintDD());ddRO.observe($("dd"));
   document.querySelectorAll(".st-sym").forEach(b=>b.addEventListener("click",()=>{stInst=b.dataset.s;document.querySelectorAll(".st-sym").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));renderStats()}));
   $("stOnly").addEventListener("change",renderStats);
 
