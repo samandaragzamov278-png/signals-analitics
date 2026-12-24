@@ -520,7 +520,10 @@ details.res > summary:hover{background:var(--raise)}
         <div class="kv"><span>12:35</span><b>перед Франкфуртом</b></div>
         <div class="kv"><span>18:05</span><b>перед данными США</b></div>
         <div class="kv"><span>22:40</span><b>разбор дня</b></div>
+        <div class="kv"><span>Сб 14:34</span><b>урок «Исследователя»</b></div>
         <div class="kv"><span>Вс 20:10</span><b>итоги недели</b></div>
+        <div class="kv"><span>1-го числа, 15:33</span><b>проверка «Ревизора»</b></div>
+        <div class="kv"><span>Каждые 5 минут</span><b>исходы сделок считает код</b></div>
       </details>
     </aside>
   </div>
@@ -1423,7 +1426,7 @@ details.res > summary:hover{background:var(--raise)}
   let agData=null,agBusy=false,agTour=null;
   const AGS={confirmed:["подтверждено","win"],weak:["слабое","live"],rejected:["опровергнуто","loss"],insufficient:["мало данных",""],exam_fail:["провал экзамена","loss"],active:["",""],open:["открыт","live"]};
   const AGK={knowledge:"знание",error:"ошибка",question:"вопрос",verdict:"вердикт",accuracy:"точность",hypothesis:"гипотеза",report:"отчёт"};
-  const INM={GER40:"GER40",GOLD:"Золото",BRENT:"Brent",ALL:"все рынки"};
+  const INM={GER40:"GER40",GOLD:"Золото",BRENT:"Brent",ALL:"все рынки",NDX:"Nasdaq"};
   async function loadAgents(){
     if(agData||agBusy)return;agBusy=true;
     try{
